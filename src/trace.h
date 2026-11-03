@@ -1,0 +1,81 @@
+#pragma once
+// Canonical little-endian trace representation (docs/trace-format.md v6).
+#include <common_lib.h>
+#include <array>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+
+namespace trace {
+constexpr uint32_t NONE = 0xffffffffu;
+struct WriteError : std::runtime_error { using std::runtime_error::runtime_error; };
+struct RangeError : std::runtime_error {
+    uint8_t reason;
+    explicit RangeError(uint8_t r) : std::runtime_error("trace outside supported range"), reason(r) {}
+};
+uint64_t xxhash64(const uint8_t* data, size_t size);
+struct Bytes {
+    std::vector<uint8_t> data;
+    void u8(uint8_t v);
+    void u32(uint32_t v);
+    void u64(uint64_t v);
+    void f32(float v);
+    void f64(double v);
+    void string(const std::string& v);
+    void STATE(const state_output& s);
+    template<class M> void COV(const M& m) {
+        if(m.rows()!=30 || m.cols()!=30) throw std::invalid_argument("COV shape");
+        for(int r=0;r<30;++r) for(int c=0;c<30;++c) f64(m(r,c));
+    }
+    template<class M> void HX(const M& m) {
+        if(m.cols()!=12 || uint64_t(m.rows())>=NONE) throw std::invalid_argument("HX shape");
+        u32(m.rows()); for(Eigen::Index r=0;r<m.rows();++r) for(int c=0;c<12;++c) f64(m(r,c));
+    }
+    template<class M> void Z(const M& m) {
+        if(m.cols()!=1 || uint64_t(m.rows())>=NONE) throw std::invalid_argument("Z shape");
+        u32(m.rows()); for(Eigen::Index r=0;r<m.rows();++r) f64(m(r));
+    }
+    void PL(const PointType& p);
+    void PW(const PointType& p);
+    void NEAR(const std::vector<uint32_t>& pids);
+    void CELL(const std::array<int32_t,3>& key, uint32_t count);
+    void H(uint64_t v) { u64(v); }
+    void PQ(const PointType& p);
+    void B(bool v) { u8(v ? 1 : 0); }
+    template<class V> void V3(const V& v) { for(int i=0;i<3;++i) f64(v[i]); }
+};
+uint64_t hash_state(const state_output& s);
+template<class M> uint64_t hash_cov(const M& m) { Bytes b; b.COV(m); return xxhash64(b.data.data(),b.data.size()); }
+uint64_t hash_points(const PointVector& points, bool world);
+uint64_t hash_near(const std::vector<std::vector<uint32_t>>& lists);
+struct Header {
+    uint8_t mode=0, writer=0;
+    bool dirty=false;
+    std::string commit, build="V0", compiler, image, threads, cpu, config_sha256, input_sha256;
+    uint32_t interval=64, first=100;
+    void validate() const;
+    Bytes bytes() const;
+};
+class Writer {
+public:
+    Writer(const std::string& path, const Header& header);
+    ~Writer(); // no throwing or implicit terminal record on an unfinished run
+    Writer(const Writer&)=delete;
+    Writer& operator=(const Writer&)=delete;
+    uint32_t next_frame();
+    uint32_t next_s7();
+    void check_identifier(uint32_t value); // rec; NONE is never a valid input id
+    void check_pid_insertion(uint32_t next_pid, uint64_t count); // before AddPoints
+    uint32_t record(uint8_t stage,uint8_t kind,uint32_t frame,uint32_t grp,const Bytes& payload,bool emit=true);
+    void finish(uint8_t reason=0);
+    [[noreturn]] void stop(uint8_t reason);
+    void set_counters_for_test(uint32_t frame,uint32_t call,uint32_t s7);
+private:
+    FILE* file_=nullptr;
+    uint32_t frame_=0,call_=0,s7_=0,count_=0;
+    uint32_t next(uint32_t& value);
+    void write(const Bytes& bytes);
+    void flush();
+};
+} // namespace trace
+extern std::unique_ptr<trace::Writer> g_trace;

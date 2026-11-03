@@ -87,7 +87,7 @@ catkin_package(
 
 add_executable(pointlio_mapping src/laserMapping.cpp src/laserMapping_node.cpp
                 src/li_initialization.cpp src/parameters.cpp src/preprocess.cpp src/Estimator.cpp 
-                src/IMU_Processing.cpp)
+                src/IMU_Processing.cpp src/trace.cpp)
 target_link_libraries(pointlio_mapping ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES})
 target_include_directories(pointlio_mapping PRIVATE ${PYTHON_INCLUDE_DIRS})
 
@@ -95,11 +95,16 @@ target_include_directories(pointlio_mapping PRIVATE ${PYTHON_INCLUDE_DIRS})
 find_package(yaml-cpp REQUIRED)
 set(POINTLIO_CORE_SOURCES src/laserMapping.cpp
                 src/li_initialization.cpp src/parameters.cpp src/preprocess.cpp src/Estimator.cpp 
-                src/IMU_Processing.cpp)
+                src/IMU_Processing.cpp src/trace.cpp)
 add_executable(pointlio_offline src/offline_main.cpp src/harness_input.cpp src/yaml_params.cpp
                 src/offline_output.cpp ${POINTLIO_CORE_SOURCES})
 target_link_libraries(pointlio_offline ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} ${YAML_CPP_LIBRARIES})
 target_include_directories(pointlio_offline PRIVATE ${PYTHON_INCLUDE_DIRS} ${YAML_CPP_INCLUDE_DIR})
+
+add_executable(trace_preprocess_dump tests/trace/preprocess_dump.cpp src/harness_input.cpp src/yaml_params.cpp
+                ${POINTLIO_CORE_SOURCES})
+target_link_libraries(trace_preprocess_dump ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} ${YAML_CPP_LIBRARIES})
+target_include_directories(trace_preprocess_dump PRIVATE src ${PYTHON_INCLUDE_DIRS} ${YAML_CPP_INCLUDE_DIR})
 
 # ハーネスのテスト(tests/harness)。rosbag は比較の基準を bag から読むためだけに使う
 find_package(rosbag QUIET)
@@ -117,6 +122,9 @@ endif()
 # 数学と状態の表現の L1 テスト(tests/math)。googletest はイメージの libgtest-dev
 find_package(GTest QUIET)
 if(GTEST_FOUND)
+  add_executable(trace_tests tests/trace/trace_tests.cpp src/trace.cpp)
+  target_link_libraries(trace_tests ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} GTest::GTest GTest::Main)
+  target_include_directories(trace_tests PRIVATE src ${PYTHON_INCLUDE_DIRS})
   add_executable(math_tests tests/math/math_tests.cpp ${POINTLIO_CORE_SOURCES})
   target_link_libraries(math_tests ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} GTest::GTest GTest::Main)
   target_include_directories(math_tests PRIVATE src ${PYTHON_INCLUDE_DIRS})

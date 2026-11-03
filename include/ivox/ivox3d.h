@@ -73,6 +73,10 @@ class IVox {
      */
     void AddPoints(const PointVector& points_to_add);
 
+    // Trace overflow tests; no effect unless explicitly called.
+    void set_next_pid_for_test(uint32_t value) { next_pid_ = value; }
+    uint32_t next_pid() const { return next_pid_; }
+
     /// get nn
     bool GetClosestPoint(const PointType& pt, PointType& closest_pt);
 

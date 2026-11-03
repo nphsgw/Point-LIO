@@ -7,6 +7,9 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <map>
+#include <cstdlib>
+#include "trace.h"
 #include "harness_input.h"
 #include "li_initialization.h"
 #include "mapping_core.h"
@@ -15,21 +18,81 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 4 && !(argc == 6 && std::strcmp(argv[4], "--dump-params") == 0))
+    trace::Header trace_header;
+    std::string trace_file, dump_file;
+    try
     {
-        std::cerr << "usage: pointlio_offline <input> <config.yaml> <out_dir> [--dump-params <file>]" << std::endl;
+        if (argc < 4) throw std::invalid_argument("missing positional arguments");
+        std::map<std::string,std::string> options;
+        for (int i=4;i<argc;++i)
+        {
+            std::string key=argv[i];
+            if (options.count(key)) throw std::invalid_argument("duplicate option: "+key);
+            if (key=="--trace-no-thin") { options[key]="1"; continue; }
+            if (key!="--dump-params" && key!="--trace" && key!="--trace-commit" && key!="--trace-dirty" &&
+                key!="--trace-build" && key!="--trace-compiler" && key!="--trace-image" && key!="--trace-threads" &&
+                key!="--trace-cpu" && key!="--trace-config-sha256" && key!="--trace-input-sha256")
+                throw std::invalid_argument("unknown option: "+key);
+            if (++i>=argc) throw std::invalid_argument("missing value: "+key);
+            options[key]=argv[i];
+            if (key=="--trace") {
+                if (++i>=argc) throw std::invalid_argument("missing trace file");
+                trace_file=argv[i];
+                if (trace_file.empty()) throw std::invalid_argument("empty trace path");
+            }
+        }
+        if (options.count("--dump-params")) {
+            dump_file=options.at("--dump-params");
+            if(dump_file.empty()) throw std::invalid_argument("empty --dump-params path");
+        }
+        if (!options.count("--trace")) {
+            for (const auto& kv:options) if (kv.first!="--dump-params") throw std::invalid_argument("trace option without --trace");
+        } else {
+            auto required=[&](const std::string& name) {
+                auto it=options.find("--trace-"+name);
+                if(it==options.end()) throw std::invalid_argument("missing --trace-"+name);
+                return it->second;
+            };
+            auto mode=options.at("--trace");
+            if(mode!="full" && mode!="divergence") throw std::invalid_argument("invalid trace mode");
+            trace_header.mode=mode=="full"?0:1;
+            trace_header.commit=required("commit");
+            auto dirty=required("dirty");
+            if(dirty!="0" && dirty!="1") throw std::invalid_argument("invalid trace dirty flag");
+            trace_header.dirty=dirty=="1";
+            trace_header.build=required("build"); trace_header.compiler=required("compiler");
+            trace_header.image=required("image"); trace_header.threads=required("threads"); trace_header.cpu=required("cpu");
+            trace_header.config_sha256=required("config-sha256"); trace_header.input_sha256=required("input-sha256");
+            if(options.count("--trace-no-thin")) trace_header.interval=1;
+            trace_header.validate();
+        }
+    }
+    catch (const std::invalid_argument& e)
+    {
+        std::cerr << "pointlio_offline: " << e.what() << "\nusage: pointlio_offline <input> <config.yaml> <out_dir> [--dump-params <file>] [--trace <full|divergence> <file> --trace-... metadata]" << std::endl;
         return 2;
+    }
+    if (!trace_file.empty()) {
+        const char* threads=std::getenv("OMP_NUM_THREADS");
+        const std::string value=threads ? threads : "";
+        const bool valid=!value.empty() && value[0]>='1' && value[0]<='9' &&
+                         value.find_first_not_of("0123456789")==std::string::npos;
+        if(!valid || trace_header.threads!=value) {
+            std::cerr << "pointlio_offline: OMP_NUM_THREADS must be a positive decimal integer and match --trace-threads" << std::endl;
+            return 4;
+        }
     }
     try
     {
+        if (!trace_file.empty()) g_trace.reset(new trace::Writer(trace_file,trace_header));
         YamlParamSource params(argv[2]);
         readParameters(params);
-        if (argc == 6)
+        if (!dump_file.empty())
         {
-            std::ofstream f(argv[5]);
+            std::ofstream f(dump_file);
             dump_parameters(f);
             if (!f)
-                throw std::runtime_error(std::string("cannot write ") + argv[5]);
+                throw std::runtime_error(std::string("cannot write ") + dump_file);
         }
         // Log/ への書き出し(runtime_pos_log)は ROS ノードだけが行う
         if (runtime_pos_log)
@@ -69,8 +132,19 @@ int main(int argc, char **argv)
         }
         mapping_finish();
         out.close();
+        if (g_trace) g_trace->finish();
         std::cout << "records imu=" << n_imu << " lidar=" << n_lidar << " odometry=" << out.odometry_count()
                   << " cloud_frames=" << out.cloud_frame_count() << std::endl;
+    }
+    catch (const trace::WriteError &e)
+    {
+        std::cerr << "pointlio_offline: " << e.what() << std::endl;
+        return 3;
+    }
+    catch (const trace::RangeError &e)
+    {
+        std::cerr << "pointlio_offline: " << e.what() << " reason=" << int(e.reason) << std::endl;
+        return 5;
     }
     catch (const std::exception &e)
     {
