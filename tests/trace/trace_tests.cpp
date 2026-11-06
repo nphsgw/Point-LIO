@@ -1,4 +1,5 @@
 #include "trace.h"
+#include "point_order.h"
 #include "ivox/ivox3d.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -62,18 +63,18 @@ TEST(Canonical, Fixture) {
 }
 TEST(Writer, EndsAndSkippedCalls) {
     Writer w(dir()+"/valid.bin",header());
-    Bytes p; p.u32(123); EXPECT_EQ(w.record(1,3,NONE,NONE,p),0u);
-    EXPECT_EQ(w.record(2,2,3,4,p),1u); w.finish();
+    Bytes p; p.u32(123); EXPECT_EQ(w.record(5,3,NONE,NONE,p),0u);
+    EXPECT_EQ(w.record(6,2,3,4,p),1u); w.finish();
     terminal(dir()+"/valid.bin",0,2,2);
     auto b=read(dir()+"/valid.bin"); const size_t start=header().bytes().data.size();
     ASSERT_EQ(b.size(),start+22+22+23);
-    EXPECT_EQ(b[start],1); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],4); EXPECT_EQ(b[start+18],123);
-    EXPECT_EQ(b[start+22],2); EXPECT_EQ(b[start+23],2); EXPECT_EQ(b[start+24],1);
+    EXPECT_EQ(b[start],5); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],4); EXPECT_EQ(b[start+18],123);
+    EXPECT_EQ(b[start+22],6); EXPECT_EQ(b[start+23],2); EXPECT_EQ(b[start+24],1);
     EXPECT_EQ(b[start+28],3); EXPECT_EQ(b[start+32],4);
     auto divergence=header(); divergence.mode=1;
     Writer skipped(dir()+"/valid-divergence.bin",divergence);
     EXPECT_EQ(skipped.record(1,3,NONE,NONE,{},false),0u);
-    EXPECT_EQ(skipped.record(6,2,3,4,p),1u); skipped.finish();
+    EXPECT_EQ(skipped.record(6,2,3,4,Bytes{{0,1}}),1u); skipped.finish();
     terminal(dir()+"/valid-divergence.bin",0,2,1);
     Writer stopped(dir()+"/reason1.bin",header()); EXPECT_THROW(stopped.stop(1),RangeError);
     terminal(dir()+"/reason1.bin",1,0);
@@ -157,4 +158,79 @@ TEST(Writer, NormalFinishAtNoneBecomesOverflow) {
     try { w.finish(0); FAIL()<<"expected RangeError"; }
     catch(const RangeError& e) { EXPECT_EQ(e.reason,2); }
     terminal(path,2,NONE);
+}
+
+TEST(PointOrder, AssignmentAndPermutation) {
+    PointCloudXYZI::Ptr cloud(new PointCloudXYZI());
+    const float xs[]={2.1f,0.1f,2.2f,0.2f,4.1f,0.0f};
+    const float ts[]={1,3,1,3,0,7};
+    for(int i=0;i<6;++i) { PointType p{}; p.x=xs[i];p.y=0;p.z=0;p.curvature=ts[i]; cloud->push_back(p); }
+    cloud->points[5].x=std::numeric_limits<float>::quiet_NaN();cloud->is_dense=false;
+    StableVoxelGrid<PointType> grid;grid.setLeafSize(1,1,1);grid.setMinimumPointsNumberPerVoxel(2);
+    std::vector<uint32_t> assignment; grid.set_assignment_output(&assignment);grid.setInputCloud(cloud);
+    PointCloudXYZI out;grid.filter(out);
+    EXPECT_EQ(assignment,(std::vector<uint32_t>{1,0,1,0,NONE,NONE}));
+    auto legacy=out;sort_by_time(legacy);
+    std::vector<uint32_t> permutation;sort_by_time(out,&permutation);
+    EXPECT_EQ(permutation,(std::vector<uint32_t>{1,0}));
+    ASSERT_EQ(out.size(),legacy.size());
+    EXPECT_EQ(std::memcmp(out.points.data(),legacy.points.data(),out.size()*sizeof(PointType)),0);
+    PointCloudXYZI equal;for(int i=0;i<4;++i) {PointType p{};p.x=i;p.curvature=1;equal.push_back(p);}
+    sort_by_time(equal,&permutation);EXPECT_EQ(permutation,(std::vector<uint32_t>{0,1,2,3}));
+    cloud->clear();for(int i=0;i<2;++i) {PointType p{};p.x=i*100000;p.y=i*100000;p.z=i*100000;cloud->push_back(p);}
+    grid.setInputCloud(cloud);grid.filter(out);EXPECT_EQ(assignment,(std::vector<uint32_t>{0,1}));
+}
+
+TEST(Stages, PayloadFixture) {
+    Writer w(dir()+"/stages.bin",header());
+    auto emit=[&](uint8_t s,uint8_t k,uint32_t f,const Bytes& b){ w.record(s,k,f,NONE,b); };
+    sensor_msgs::Imu imu;imu.header.seq=1;imu.header.stamp=ros::Time(12,34);
+    imu.angular_velocity.x=1;imu.angular_velocity.y=2;imu.angular_velocity.z=3;
+    imu.linear_acceleration.x=4;imu.linear_acceleration.y=5;imu.linear_acceleration.z=6;
+    emit(1,3,NONE,payload_s1a(0,0,0,&imu));emit(1,3,NONE,payload_s1a(1,0,1));
+    PointCloudXYZI c; PointType p{};p.x=1;p.y=2;p.z=3;p.intensity=4;p.curvature=5;c.push_back(p);
+    emit(3,2,NONE,payload_s2a(2,c,{17}));emit(1,3,NONE,payload_s1a(2,1,0));
+    emit(3,2,NONE,payload_s2a(3,PointCloudXYZI(),{}));emit(1,3,NONE,payload_s1a(3,1,2));
+    SyncPayload s;s.lidar_rec=2;s.trigger_rec=3;s.begin=1.25;s.end=2.5;s.need_init=true;s.first=true;
+    s.gravity_norm=9.75;s.gravity=V3D(7,8,9);s.added=2;s.added_first=3;s.last=4;s.next=5;s.front=6;s.count=7;
+    emit(2,3,0,payload_s1b(s));emit(4,1,0,payload_s2b_in(c));emit(4,2,0,payload_s2b_out(c,{1},{0}));
+    s.first=false;s.added=0;emit(2,3,1,payload_s1b(s));emit(4,1,1,payload_s2b_in(PointCloudXYZI()));
+    emit(4,2,1,payload_s2b_out(PointCloudXYZI(),{1},{}));w.finish();
+}
+
+TEST(PointOrder, NonSelfInverseAssignmentRemap) {
+    PointCloudXYZI::Ptr cloud(new PointCloudXYZI());
+    // Voxel order is x=0,2,4. Sorted times select old indices [1,2,0],
+    // whose inverse is [2,0,1]. Include two points in each voxel.
+    for (int i=0;i<6;++i) {
+        PointType p{};
+        p.x=2*(i%3)+0.1f*(i/3);p.y=0;p.z=0;
+        const float times[]={3,1,2};p.curvature=times[i%3];
+        cloud->push_back(p);
+    }
+    StableVoxelGrid<PointType> grid;grid.setLeafSize(1,1,1);
+    std::vector<uint32_t> assignment;
+    grid.set_assignment_output(&assignment);grid.setInputCloud(cloud);
+    PointCloudXYZI out;grid.filter(out);
+    ASSERT_EQ(out.size(),3u);
+    ASSERT_EQ(assignment,(std::vector<uint32_t>{0,1,2,0,1,2}));
+    sort_by_time_and_remap(out,assignment);
+    EXPECT_EQ(assignment,(std::vector<uint32_t>{2,0,1,2,0,1}));
+    EXPECT_EQ(out[0].curvature,1);EXPECT_EQ(out[1].curvature,2);EXPECT_EQ(out[2].curvature,3);
+}
+
+TEST(PointOrder, OverflowPassThroughAssignmentRemap) {
+    PointCloudXYZI::Ptr cloud(new PointCloudXYZI());
+    const float times[]={3,1,2};
+    for(int i=0;i<3;++i) {
+        PointType p{};p.x=p.y=p.z=i*100000;p.curvature=times[i];cloud->push_back(p);
+    }
+    StableVoxelGrid<PointType> grid;grid.setLeafSize(1,1,1);
+    std::vector<uint32_t> assignment;grid.set_assignment_output(&assignment);grid.setInputCloud(cloud);
+    PointCloudXYZI out;grid.filter(out);
+    ASSERT_EQ(assignment,(std::vector<uint32_t>{0,1,2}));
+    ASSERT_EQ(out.size(),3u);
+    sort_by_time_and_remap(out,assignment);
+    EXPECT_EQ(assignment,(std::vector<uint32_t>{2,0,1}));
+    EXPECT_EQ(out[0].x,100000);EXPECT_EQ(out[1].x,200000);EXPECT_EQ(out[2].x,0);
 }

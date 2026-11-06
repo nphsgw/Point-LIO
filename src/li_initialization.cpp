@@ -1,4 +1,5 @@
 #include "li_initialization.h"
+#include "trace.h"
 bool data_accum_finished = false, data_accum_start = false, online_calib_finish = false, refine_print = false;
 int frame_num_init = 0;
 double time_lag_IMU_wtr_lidar = 0.0, move_start_time = 0.0, online_calib_starts_time = 0.0; //, mean_acc_norm = 9.81;
@@ -22,6 +23,9 @@ std::deque<PointCloudXYZI::Ptr>  lidar_buffer;
 std::deque<double>               time_buffer;
 std::deque<sensor_msgs::Imu::Ptr> imu_deque;
 
+std::deque<uint32_t> lidar_seq_buffer;
+uint32_t trace_lidar_seq=0,trace_added_imu=0,trace_first_imu_seq=0;
+
 void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg) 
 {
     // mtx_buffer.lock();
@@ -30,6 +34,9 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
     {
         ROS_ERROR("lidar loop back, clear buffer");
+        if (g_trace) if (!cut_frame_init && !con_frame) {
+            g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,1) : trace::Bytes{},g_trace->full());
+        }
         // lidar_buffer.shrink_to_fit();
 
         // mtx_buffer.unlock();
@@ -53,6 +60,7 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
             lidar_buffer.push_back(ptr.front());
             ptr.pop_front();
             time_buffer.push_back(timestamp_lidar.front() / double(1000));//unit:s
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
             timestamp_lidar.pop_front();
         }
     }
@@ -60,6 +68,10 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
     {
     PointCloudXYZI::Ptr  ptr(new PointCloudXYZI(20000,1));
     p_pre->process(msg, ptr);
+    if (g_trace) if (!con_frame) {
+        const bool full=g_trace->full();
+        g_trace->record(3,2,trace::NONE,trace::NONE,full ? trace::payload_s2a(trace::rec_from_seq(msg->header.seq),*ptr,*p_pre->source_indices) : trace::Bytes{},full);
+    }
     if (con_frame)
     {
         if (frame_ct == 0)
@@ -83,6 +95,7 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
             lidar_buffer.push_back(ptr_con_i);
             double time_con_i = time_con;
             time_buffer.push_back(time_con_i);
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
             ptr_con->clear();
             frame_ct = 0;
         }
@@ -93,6 +106,11 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
         {
             lidar_buffer.emplace_back(ptr);
             time_buffer.emplace_back(msg->header.stamp.toSec());
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
+        }
+        if (g_trace) {
+            const bool full=g_trace->full();
+            g_trace->record(1,3,trace::NONE,trace::NONE,full ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,ptr->empty()?2:0) : trace::Bytes{},full);
         }
     }
     }
@@ -109,6 +127,9 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
     {
         ROS_ERROR("lidar loop back, clear buffer");
+        if (g_trace) if (!cut_frame_init && !con_frame) {
+            g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,1) : trace::Bytes{},g_trace->full());
+        }
 
         // mtx_buffer.unlock();
         // sig_buffer.notify_all();
@@ -132,6 +153,7 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
             lidar_buffer.push_back(ptr.front());
             ptr.pop_front();
             time_buffer.push_back(timestamp_lidar.front() / double(1000));//unit:s
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
             timestamp_lidar.pop_front();
         }
     }
@@ -139,6 +161,10 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
     {
     PointCloudXYZI::Ptr  ptr(new PointCloudXYZI(10000,1));
     p_pre->process(msg, ptr); 
+    if (g_trace) if (!con_frame) {
+        const bool full=g_trace->full();
+        g_trace->record(3,2,trace::NONE,trace::NONE,full ? trace::payload_s2a(trace::rec_from_seq(msg->header.seq),*ptr,*p_pre->source_indices) : trace::Bytes{},full);
+    }
     if (con_frame)
     {
         if (frame_ct == 0)
@@ -162,6 +188,7 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
             double time_con_i = time_con;
             lidar_buffer.push_back(ptr_con_i);
             time_buffer.push_back(time_con_i);
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
             ptr_con->clear();
             frame_ct = 0;
         }
@@ -172,6 +199,11 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
         {
             lidar_buffer.emplace_back(ptr);
             time_buffer.emplace_back(msg->header.stamp.toSec());
+            if (g_trace) lidar_seq_buffer.push_back(msg->header.seq);
+        }
+        if (g_trace) {
+            const bool full=g_trace->full();
+            g_trace->record(1,3,trace::NONE,trace::NONE,full ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,ptr->empty()?2:0) : trace::Bytes{},full);
         }
     }
     }
@@ -195,6 +227,7 @@ void imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in)
     if (timestamp < last_timestamp_imu)
     {
         ROS_ERROR("imu loop back, clear deque");
+        if (g_trace) g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),0,1) : trace::Bytes{},g_trace->full());
         // imu_deque.shrink_to_fit();
         // cout << "check time:" << timestamp << ";" << last_timestamp_imu << endl;
         // printf("time_diff%f, %f, %f\n", last_timestamp_imu - timestamp, last_timestamp_imu, timestamp);
@@ -204,6 +237,7 @@ void imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in)
         return;
     }
     imu_deque.emplace_back(msg);
+    if (g_trace) g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),0,0,msg.get()) : trace::Bytes{},g_trace->full());
     last_timestamp_imu = timestamp;
     // mtx_buffer.unlock();
     // sig_buffer.notify_all();
@@ -219,6 +253,7 @@ bool sync_packages(MeasureGroup &meas)
             if (!lidar_pushed)
             {
                 meas.lidar = lidar_buffer.front();
+                if (g_trace) trace_lidar_seq=lidar_seq_buffer.front();
                 meas.lidar_beg_time = time_buffer.front();
                 lose_lid = false;
                 if(meas.lidar->points.size() < 1) 
@@ -244,6 +279,7 @@ bool sync_packages(MeasureGroup &meas)
             }
             
             time_buffer.pop_front();
+            if (g_trace) lidar_seq_buffer.pop_front();
             lidar_buffer.pop_front();
             lidar_pushed = false;
             if (!lose_lid)
@@ -267,6 +303,7 @@ bool sync_packages(MeasureGroup &meas)
     {
         lose_lid = false;
         meas.lidar = lidar_buffer.front();
+        if (g_trace) trace_lidar_seq=lidar_seq_buffer.front();
         meas.lidar_beg_time = time_buffer.front();
         if(meas.lidar->points.size() < 1) 
         {
@@ -302,6 +339,10 @@ bool sync_packages(MeasureGroup &meas)
         return false;
     }
 
+    if (g_trace) {
+        trace_added_imu=0;
+        trace_first_imu_seq=0;
+    }
     if (!lose_lid && !imu_pushed)
     { 
         /*** push imu data, and pop from imu buffer ***/
@@ -313,6 +354,10 @@ bool sync_packages(MeasureGroup &meas)
             while (imu_time < lidar_end_time)
             {
                 meas.imu.emplace_back(imu_deque.front());
+                if (g_trace) {
+                    if (trace_added_imu==0) trace_first_imu_seq=imu_deque.front()->header.seq;
+                    ++trace_added_imu;
+                }
                 imu_last = imu_next;
                 imu_deque.pop_front();
                 if(imu_deque.empty()) break;
@@ -347,6 +392,7 @@ bool sync_packages(MeasureGroup &meas)
 
     lidar_buffer.pop_front();
     time_buffer.pop_front();
+    if (g_trace) lidar_seq_buffer.pop_front();
     lidar_pushed = false;
     imu_pushed = false;
     return true;

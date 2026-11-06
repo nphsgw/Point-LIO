@@ -66,6 +66,35 @@ void Bytes::CELL(const std::array<int32_t,3>& key,uint32_t count) { for(auto k:k
 uint64_t hash_state(const state_output& s) { Bytes b;b.STATE(s);return xxhash64(b.data.data(),b.data.size()); }
 uint64_t hash_points(const PointVector& points,bool world) { Bytes b;for(const auto& p:points) { if(world)b.PW(p);else b.PL(p); }return xxhash64(b.data.data(),b.data.size()); }
 uint64_t hash_near(const std::vector<std::vector<uint32_t>>& lists) { Bytes b;for(const auto& p:lists)b.NEAR(p);return xxhash64(b.data.data(),b.data.size()); }
+uint32_t rec_from_seq(uint32_t seq) { return seq ? seq-1 : NONE; }
+Bytes payload_s1a(uint32_t rec,uint8_t type,uint8_t result,const sensor_msgs::Imu* imu) {
+    Bytes b;b.u32(rec);b.u8(type);b.u8(result);
+    if(type==0 && result==0) {
+        if(!imu) throw std::invalid_argument("accepted IMU required");
+        b.u32(imu->header.stamp.sec);b.u32(imu->header.stamp.nsec);
+        b.f64(imu->angular_velocity.x);b.f64(imu->angular_velocity.y);b.f64(imu->angular_velocity.z);
+        b.f64(imu->linear_acceleration.x);b.f64(imu->linear_acceleration.y);b.f64(imu->linear_acceleration.z);
+    }
+    return b;
+}
+Bytes payload_s2a(uint32_t rec,const PointCloudXYZI& points,const std::vector<uint32_t>& indices) {
+    if(points.size()!=indices.size()) throw std::invalid_argument("S2a index count");
+    Bytes b;b.u32(rec);b.u32(points.size());for(const auto& p:points)b.PL(p);for(auto i:indices)b.u32(i);return b;
+}
+Bytes payload_s1b(const SyncPayload& s) {
+    Bytes b;b.u32(s.lidar_rec);b.u32(s.trigger_rec);b.f64(s.begin);b.f64(s.end);b.B(s.need_init);b.B(s.first);
+    if(s.first) { b.f64(s.gravity_norm);b.V3(s.gravity); }
+    b.u32(s.added);if(s.added)b.u32(s.added_first);
+    b.u32(s.last);b.u32(s.next);b.u32(s.front);b.u32(s.count);return b;
+}
+Bytes payload_s2b_in(const PointCloudXYZI& points) {
+    Bytes p;for(const auto& x:points)p.PL(x);
+    Bytes b;b.u32(points.size());b.H(xxhash64(p.data.data(),p.data.size()));return b;
+}
+Bytes payload_s2b_out(const PointCloudXYZI& points,const std::vector<int>& times,const std::vector<uint32_t>& assignment) {
+    Bytes b;b.u32(points.size());for(const auto& p:points)b.PL(p);
+    b.u32(times.size());for(auto t:times)b.u32(t);for(auto a:assignment)b.u32(a);return b;
+}
 void Header::validate() const {
     if(mode>1 || writer>1 || !hex(commit,40) || build!=(writer==0?"V0":"release") ||
        image.substr(0,7)!="sha256:" || !hex(image.substr(7),64) || !hex(config_sha256,64) || !hex(input_sha256,64) ||
@@ -79,7 +108,7 @@ Bytes Header::bytes() const {
     sha(b,config_sha256);sha(b,input_sha256);b.u32(interval);b.u32(first);return b;
 }
 Writer::Writer(const std::string& path,const Header& h) {
-    Bytes b=h.bytes(); file_=std::fopen(path.c_str(),"wb"); if(!file_)throw WriteError("cannot open trace: "+path);
+    full_=h.mode==0; Bytes b=h.bytes(); file_=std::fopen(path.c_str(),"wb"); if(!file_)throw WriteError("cannot open trace: "+path);
     try {write(b);flush();} catch(...) {std::fclose(file_);file_=nullptr;throw;}
 }
 Writer::~Writer() { if(file_)std::fclose(file_); }

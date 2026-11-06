@@ -1,3 +1,4 @@
+#include "trace.h"
 // #include <so3_math.h>
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
@@ -416,13 +417,17 @@ void first_frame_init()
                 G_m_s2 = std::sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]);
 }
 
-void downsample_frame()
+void downsample_frame(std::vector<uint32_t>* assignment)
 {
             if(space_down_sample)
             {
                 downSizeFilterSurf.setInputCloud(feats_undistort);
+                downSizeFilterSurf.set_assignment_output(assignment);
                 downSizeFilterSurf.filter(*feats_down_body);
-                sort_by_time(*feats_down_body);  // BL-007
+                downSizeFilterSurf.set_assignment_output(nullptr);
+                if (assignment) {
+                    sort_by_time_and_remap(*feats_down_body,*assignment);
+                } else sort_by_time(*feats_down_body);  // BL-007
             }
             else
             {
@@ -608,9 +613,27 @@ void process_measures(MappingOutput &out)
                 }
             }
 
+            bool trace_first=false;
+            if (g_trace) trace_first=flg_first_scan;
             if (flg_first_scan)
             {
                 first_frame_init();
+            }
+
+            if (g_trace) {
+                const auto frame=g_trace->next_frame();
+                trace::Bytes payload;
+                if(g_trace->full()) {
+                    trace::SyncPayload s;
+                    s.lidar_rec=trace::rec_from_seq(trace_lidar_seq);s.trigger_rec=g_trace->last_rec();
+                    s.begin=Measures.lidar_beg_time;s.end=lidar_end_time;s.need_init=p_imu->imu_need_init_;s.first=trace_first;
+                    if(trace_first) {s.gravity_norm=G_m_s2;s.gravity=kf_output.x_.gravity;}
+                    s.added=trace_added_imu;if(s.added)s.added_first=trace::rec_from_seq(trace_first_imu_seq);
+                    s.last=trace::rec_from_seq(imu_last.header.seq);s.next=trace::rec_from_seq(imu_next.header.seq);
+                    s.front=imu_deque.empty()?trace::NONE:trace::rec_from_seq(imu_deque.front()->header.seq);s.count=imu_deque.size();
+                    payload=trace::payload_s1b(s);
+                }
+                g_trace->record(2,3,frame,trace::NONE,payload,g_trace->full());
             }
 
             double t0,t1,t2,t3,t4,t5,match_start, solve_start;
@@ -623,7 +646,16 @@ void process_measures(MappingOutput &out)
             /*** downsample the feature points in a scan ***/
             t1 = omp_get_wtime();
             p_imu->Process(Measures, feats_undistort);
-            downsample_frame();
+            std::vector<uint32_t> trace_assignment;
+            if (g_trace) if(space_down_sample) {
+                g_trace->record(4,1,g_trace->last_frame(),trace::NONE,g_trace->full()?trace::payload_s2b_in(*feats_undistort):trace::Bytes{},g_trace->full());
+            }
+            if (g_trace) {
+                downsample_frame(g_trace->full() && space_down_sample ? &trace_assignment : nullptr);
+            } else downsample_frame();
+            if (g_trace) if(space_down_sample) {
+                g_trace->record(4,2,g_trace->last_frame(),trace::NONE,g_trace->full()?trace::payload_s2b_out(*feats_down_body,time_seq,trace_assignment):trace::Bytes{},g_trace->full());
+            }
 
             if (!p_imu->after_imu_init_) // !p_imu->UseLIInit && 
             {

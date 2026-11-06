@@ -104,6 +104,7 @@ class Preprocess
   public:
 //   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
+  std::vector<uint32_t>* source_indices=nullptr;
   Preprocess();
   ~Preprocess();
   

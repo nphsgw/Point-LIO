@@ -23,12 +23,38 @@ inline void sort_by_time(PointCloudXYZI &cloud)
                      [](const PointType &x, const PointType &y) { return x.curvature < y.curvature; });
 }
 
+// Optional permutation: sorted position -> original position.
+inline void sort_by_time(PointCloudXYZI &cloud, std::vector<uint32_t>* permutation)
+{
+    if (!permutation) { sort_by_time(cloud); return; }
+    permutation->resize(cloud.size());
+    for (size_t i=0;i<cloud.size();++i) (*permutation)[i]=i;
+    std::stable_sort(permutation->begin(),permutation->end(),
+        [&](uint32_t a,uint32_t b) { return cloud.points[a].curvature < cloud.points[b].curvature; });
+    auto points=cloud.points;
+    for (size_t i=0;i<points.size();++i) cloud.points[i]=points[(*permutation)[i]];
+}
+
+// Convert voxel output indices to indices after the same stable time sort.
+inline void sort_by_time_and_remap(PointCloudXYZI& cloud, std::vector<uint32_t>& assignment)
+{
+    std::vector<uint32_t> permutation;
+    sort_by_time(cloud,&permutation);
+    std::vector<uint32_t> inverse(permutation.size());
+    for (size_t i=0;i<permutation.size();++i) inverse[permutation[i]]=i;
+    for (auto& a:assignment) if (a!=UINT32_MAX) a=inverse[a];
+}
+
 // pcl::VoxelGrid(PCL 1.10、voxel_grid.hpp)の applyFilter を写し、ボクセルの添字のソートだけを
 // std::stable_sort に替えたもの。同じボクセルの点は入力の順に並び、その順に足す。ほかの処理は元のまま
 // 元のコード: Copyright (c) 2010-2011, Willow Garage, Inc. / 2012-, Open Perception, Inc. BSD ライセンス
 template <typename PointT>
 class StableVoxelGrid : public pcl::VoxelGrid<PointT>
 {
+public:
+    void set_assignment_output(std::vector<uint32_t>* output) { assignment_=output; }
+private:
+    std::vector<uint32_t>* assignment_=nullptr;
 protected:
     using PointCloud = typename pcl::Filter<PointT>::PointCloud;
 
@@ -43,6 +69,7 @@ protected:
     void applyFilter(PointCloud &output) override
     {
         const auto &input = this->input_;
+        if (assignment_) assignment_->assign(input ? input->size() : 0, UINT32_MAX);
         if (!input)
         {
             PCL_WARN("[pcl::%s::applyFilter] No input dataset given!\n", this->getClassName().c_str());
@@ -70,6 +97,7 @@ protected:
         {
             PCL_WARN("[pcl::%s::applyFilter] Leaf size is too small for the input dataset. Integer indices would overflow.", this->getClassName().c_str());
             output = *input;
+            if (assignment_) for (size_t i=0;i<input->size();++i) (*assignment_)[i]=i;
             return;
         }
 
@@ -172,6 +200,8 @@ protected:
         {
             unsigned int first_index = cp.first;
             unsigned int last_index = cp.second;
+            if (assignment_) for (unsigned int li=first_index;li<last_index;++li)
+                (*assignment_)[index_vector[li].cloud_point_index]=index;
             if (this->save_leaf_layout_)
                 this->leaf_layout_[index_vector[first_index].idx] = index;
 

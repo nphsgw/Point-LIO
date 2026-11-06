@@ -315,6 +315,7 @@ Preprocess::process_cut_frame_pcl2(const sensor_msgs::PointCloud2::ConstPtr &msg
 
 void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
 {
+  if (source_indices) source_indices->clear();
   pl_surf.clear();
   pl_corn.clear();
   pl_full.clear();
@@ -352,6 +353,7 @@ void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
             || (abs(pl_full[i].z - pl_full[i-1].z) > 1e-7)))
         {
           pl_surf.push_back(pl_full[i]);
+          if (source_indices) source_indices->push_back(i);
         }
       }
     }
@@ -361,6 +363,7 @@ void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
 
 void Preprocess::oust64_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
 {
+  if (source_indices) source_indices->clear();
   pl_surf.clear();
   pl_corn.clear();
   pl_full.clear();
@@ -394,6 +397,7 @@ void Preprocess::oust64_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
     added_pt.curvature = pl_orig.points[i].t * time_unit_scale; // curvature unit: ms
 
     pl_surf.points.push_back(added_pt);
+    if (source_indices) source_indices->push_back(i);
   }
   
   // pub_func(pl_surf, pub_full, msg->header.stamp);

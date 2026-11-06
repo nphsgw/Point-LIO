@@ -1,9 +1,8 @@
 // pointlio_offline: ハーネスの入力ファイルを読み、ROS を使わずに最後まで処理して、結果をファイルに書く。
-// 使い方: pointlio_offline <入力ファイル> <正準設定 YAML> <出力ディレクトリ> [--dump-params <ファイル>]
+// 使い方: pointlio_offline <入力ファイル> <正準設定 YAML> <出力ディレクトリ> [--dump-params <ファイル>] [--trace <full|divergence> <ファイル> --trace-... metadata]
 //
 // 送り込み(ハーネスのプラン §3.4): レコードを記録順に1件ずつ、ROS ノードと同じコールバックに渡し、
 // 渡すたびに sync_packages が true を返す限り process_measures を呼ぶ。入力が尽きた時点で処理できないフレームは処理しない。
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -102,6 +101,17 @@ int main(int argc, char **argv)
             throw std::runtime_error("publish/scan_publish_en must be true");
         if (cut_frame_init || con_frame)
             throw std::runtime_error("cut_frame and con_frame are not supported");
+        if (g_trace)
+        {
+            if (!space_down_sample)
+                throw std::runtime_error("trace requires space_down_sample=true");
+            if (!imu_en)
+                throw std::runtime_error("trace requires imu_en=true");
+            if (use_imu_as_input)
+                throw std::runtime_error("trace requires use_imu_as_input=false");
+            if (lidar_type != AVIA && lidar_type != OUST64)
+                throw std::runtime_error("trace requires lidar_type=AVIA or OUST64");
+        }
 
         cout << "lidar_type: " << lidar_type << endl;
         mapping_init();
@@ -110,23 +120,34 @@ int main(int argc, char **argv)
         FileOutput out(argv[3]);
         InputRecord rec;
         size_t n_imu = 0, n_lidar = 0;
+        uint32_t record_index=0;
+        std::vector<uint32_t> source_indices;
+        if (g_trace) if (g_trace->full()) p_pre->source_indices=&source_indices;
         while (reader.next(rec))
         {
+            if (g_trace) { g_trace->check_identifier(record_index); g_trace->set_last_rec(record_index); }
             if (rec.kind == InputRecord::IMU)
             {
-                imu_cbk(to_imu(rec));
+                auto msg=to_imu(rec);
+                msg->header.seq=record_index+1;
+                imu_cbk(msg);
                 n_imu++;
             }
             else if (p_pre->lidar_type == AVIA) // ROS ノードの購読と同じ選び方
             {
-                livox_pcl_cbk(to_livox(rec));
+                auto msg=to_livox(rec);
+                msg->header.seq=record_index+1;
+                livox_pcl_cbk(msg);
                 n_lidar++;
             }
             else
             {
-                standard_pcl_cbk(to_pointcloud2(rec));
+                auto msg=to_pointcloud2(rec);
+                msg->header.seq=record_index+1;
+                standard_pcl_cbk(msg);
                 n_lidar++;
             }
+            ++record_index;
             while (sync_packages(Measures))
                 process_measures(out);
         }

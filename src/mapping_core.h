@@ -1,6 +1,8 @@
 #pragma once
 // laserMapping.cpp の処理本体を、ROS ノード(laserMapping_node.cpp)と pointlio_offline(offline_main.cpp)で共有する。
 #include <cstdio>
+#include <cstdint>
+#include <vector>
 #include <Eigen/Core>
 #include <nav_msgs/Odometry.h>
 #include <nav_msgs/Path.h>
@@ -30,7 +32,7 @@ void mapping_finish();                     // 終了時に1回呼ぶ
 // S1b: 最初のフレームの準備
 void first_frame_init();
 // S2b: フレームの前処理
-void downsample_frame();
+void downsample_frame(std::vector<uint32_t>* assignment=nullptr);
 // S3b: 初期姿勢
 void init_attitude();
 // S3c: 初期地図

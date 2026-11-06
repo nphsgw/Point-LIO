@@ -48,6 +48,19 @@ uint64_t hash_state(const state_output& s);
 template<class M> uint64_t hash_cov(const M& m) { Bytes b; b.COV(m); return xxhash64(b.data.data(),b.data.size()); }
 uint64_t hash_points(const PointVector& points, bool world);
 uint64_t hash_near(const std::vector<std::vector<uint32_t>>& lists);
+uint32_t rec_from_seq(uint32_t seq);
+Bytes payload_s1a(uint32_t rec,uint8_t type,uint8_t result,const sensor_msgs::Imu* imu=nullptr);
+Bytes payload_s2a(uint32_t rec,const PointCloudXYZI& points,const std::vector<uint32_t>& indices);
+struct SyncPayload {
+    uint32_t lidar_rec=NONE,trigger_rec=NONE;
+    double begin=0,end=0;
+    bool need_init=false,first=false;
+    double gravity_norm=0; V3D gravity=V3D::Zero();
+    uint32_t added=0,added_first=NONE,last=NONE,next=NONE,front=NONE,count=0;
+};
+Bytes payload_s1b(const SyncPayload& s);
+Bytes payload_s2b_in(const PointCloudXYZI& points);
+Bytes payload_s2b_out(const PointCloudXYZI& points,const std::vector<int>& times,const std::vector<uint32_t>& assignment);
 struct Header {
     uint8_t mode=0, writer=0;
     bool dirty=false;
@@ -62,6 +75,10 @@ public:
     ~Writer(); // no throwing or implicit terminal record on an unfinished run
     Writer(const Writer&)=delete;
     Writer& operator=(const Writer&)=delete;
+    bool full() const { return full_; }
+    uint32_t last_frame() const { return frame_ ? frame_-1 : NONE; }
+    void set_last_rec(uint32_t rec) { last_rec_=rec; }
+    uint32_t last_rec() const { return last_rec_; }
     uint32_t next_frame();
     uint32_t next_s7();
     void check_identifier(uint32_t value); // rec; NONE is never a valid input id
@@ -72,6 +89,8 @@ public:
     void set_counters_for_test(uint32_t frame,uint32_t call,uint32_t s7);
 private:
     FILE* file_=nullptr;
+    bool full_=true;
+    uint32_t last_rec_=NONE;
     uint32_t frame_=0,call_=0,s7_=0,count_=0;
     uint32_t next(uint32_t& value);
     void write(const Bytes& bytes);

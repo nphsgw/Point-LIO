@@ -34,3 +34,5 @@ void imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in);
 bool sync_packages(MeasureGroup &meas);
 
 // #endif
+extern std::deque<uint32_t> lidar_seq_buffer;
+extern uint32_t trace_lidar_seq, trace_added_imu, trace_first_imu_seq;

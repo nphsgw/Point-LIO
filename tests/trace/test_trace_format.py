@@ -9,8 +9,10 @@ import subprocess
 import sys
 import re
 import tempfile
+import contextlib
 import make_trace_inputs as inputs
 import trace_format as tf
+import check_trace_sources as sources
 
 # https://github.com/Cyan4973/xxHash/blob/v0.8.2/tests/sanity_test_vectors.h
 # v0.8.2 bbb27a5efb85b92a0486cf361a8635715a53f6ba, lines
@@ -51,12 +53,12 @@ class FormatTests(unittest.TestCase):
 
     def test_valid(self):
         self.check(header()+record())
-        self.check(header(1)+record(stage=1, call=4, payload=b'x'*336)
+        self.check(header(1)+record(stage=6, kind=2, call=4, payload=bytes(2))
                    +record(call=9, payload=b'\0'+struct.pack('<I', 1)))
         self.check(header(1)+record(call=NONE, payload=b'\2'+bytes(4)))
 
     def test_full_calls_start_at_zero_and_are_contiguous(self):
-        records=[record(stage=1,call=i,payload=b'x') for i in range(3)]
+        records=[record(stage=5,call=i,payload=b'x') for i in range(3)]
         good=header()+b''.join(records)+record(call=3,payload=struct.pack('<BI',0,3))
         self.check(good)
         # Adjust the terminal count so a missing call cannot be caught by count alone.
@@ -93,12 +95,285 @@ class FormatTests(unittest.TestCase):
             with self.assertRaises(ValueError): self.check(bad)
 
 
+class StageTests(unittest.TestCase):
+    def wire(self, stages, mode=0):
+        return header(mode)+b''.join(record(stage=a,kind=b,call=i,frame=f,grp=g,payload=p)
+                                    for i,(a,b,f,g,p) in enumerate(stages))+record(call=len(stages),payload=struct.pack('<BI',0,len(stages)))
+
+    def test_missing_and_conditional_fields(self):
+        # Accepted IMU requires rounded time and both vectors; rejected IMU must omit them.
+        good=struct.pack('<IBBII6d',0,0,0,12,34,*range(1,7))
+        self.assertEqual(tf.check(io.BytesIO(self.wire([(1,3,NONE,NONE,good)])))[1],1)
+        for payload in (good[:-8],good+bytes(8),struct.pack('<IBB',0,0,1)+bytes(8)):
+            with self.subTest(payload=payload):
+                with self.assertRaises(ValueError): tf.check(io.BytesIO(self.wire([(1,3,NONE,NONE,payload)])))
+
+    def test_identifiers_and_divergence(self):
+        p=struct.pack('<IBB',0,0,1)
+        for stages,mode in [([(1,3,0,NONE,p)],0), ([(1,3,NONE,0,p)],0),
+                            ([(1,3,NONE,NONE,p)],1), ([(6,2,0,NONE,bytes(3))],1),
+                            ([(5,2,0,NONE,bytes(2))],1), ([(6,3,0,NONE,bytes(2))],1)]:
+            with self.subTest(stages=stages,mode=mode):
+                with self.assertRaises(ValueError): tf.check(io.BytesIO(self.wire(stages,mode)))
+
+    def test_lidar_pairing(self):
+        a=struct.pack('<II',0,0); b=struct.pack('<IBB',0,1,2)
+        tf.check(io.BytesIO(self.wire([(3,2,NONE,NONE,a),(1,3,NONE,NONE,b)])))
+        for stages in ([(3,2,NONE,NONE,a)],[(1,3,NONE,NONE,b)],
+                       [(3,2,NONE,NONE,a),(1,3,NONE,NONE,struct.pack('<IBB',0,1,0))],
+                       [(3,2,NONE,NONE,a),(1,3,NONE,NONE,struct.pack('<IBB',1,1,2))],
+                       [(3,2,0,NONE,a),(1,3,NONE,NONE,b)],
+                       [(3,2,NONE,0,a),(1,3,NONE,NONE,b)]):
+            with self.assertRaises(ValueError): tf.check(io.BytesIO(self.wire(stages)))
+
+
+    def test_frame_pairs_and_value_ranges(self):
+        self.assertEqual(sources.from_sec(1.9999999996),(2,0))
+        self.assertEqual(sources.from_sec(1.25),(1,250000000))
+        for endian in ('<','>'):
+            # Two rows, reordered xyz fields and padding at the end of each row.
+            data=struct.pack(endian+'3f',3,1,2)+b'pad!'+struct.pack(endian+'3f',6,4,5)+b'pad!'
+            payload=struct.pack('<III',0,1,0)+string('map')+struct.pack('<III',2,1,3)
+            for name,offset in [('z',0),('x',4),('y',8)]:
+                payload+=string(name)+struct.pack('<IBI',offset,7,1)
+            payload+=struct.pack('<BIII',int(endian=='>'),12,16,len(data))+data+b'\1'
+            if endian=='>':
+                with self.assertRaises(ValueError):sources.xyz_points(2,payload)
+            else:
+                self.assertEqual(sources.xyz_points(2,payload),[struct.pack('<3f',1,2,3),struct.pack('<3f',4,5,6)])
+        # Frame zero must carry the conditional first-frame fields.
+        sync=struct.pack('<IIddBB4dI4I',2,3,1.25,2.5,0,1,9.81,0,0,-9.81,0,NONE,NONE,NONE,0)
+        vin=struct.pack('<IQ',0,tf.xxhash64(b''));vout=struct.pack('<III',0,1,1)
+        stages=[(2,3,0,NONE,sync),(4,1,0,NONE,vin),(4,2,0,NONE,vout)]
+        tf.check(io.BytesIO(self.wire(stages)))
+        for index,change in [(0,(2,3,1,NONE,sync)),(0,(2,3,0,0,sync)),
+                             (1,(4,1,1,NONE,vin)),(2,(4,2,1,NONE,vout)),
+                             (2,(4,2,0,NONE,vout+bytes(4))),
+                             (0,(2,3,0,NONE,sync[:24]+bytes([2])+sync[25:])),
+                             (0,(2,3,0,NONE,sync[:25]+bytes([0])+sync[26:]))]:
+            bad=list(stages);bad[index]=change
+            with self.subTest(index=index,change=change):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire(bad)))
+        for bad in (stages[:2],stages[:1]+stages[2:],stages+stages[:1]):
+            with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire(bad)))
+        for typ,result in [(2,0),(0,3)]:
+            with self.assertRaises(ValueError):
+                tf.check(io.BytesIO(self.wire([(1,3,NONE,NONE,struct.pack('<IBB',2,typ,result))])))
+
+
+class ReviewFormatTests(unittest.TestCase):
+    wire=StageTests.wire
+    def frame(self, number=0, first=None, added=0, added_first=4, front=NONE, count=0):
+        if first is None:first=number==0
+        p=struct.pack('<IIddBB',1,2,1.25,2.5,0,first)
+        if first:p+=struct.pack('<4d',9.81,0,0,-9.81)
+        p+=struct.pack('<I',added)
+        if added:p+=struct.pack('<I',added_first)
+        p+=struct.pack('<4I',NONE,NONE,front,count)
+        return (2,3,number,NONE,p)
+
+    def pair(self, number=0, times=(1,), assignment=(0,), points=((1,2,3,4,5),)):
+        pin=struct.pack('<IQ',len(assignment),0)
+        pout=struct.pack('<I',len(points))+b''.join(struct.pack('<5f',*p) for p in points)
+        pout+=struct.pack('<I',len(times))+struct.pack('<'+'I'*len(times),*times)
+        pout+=struct.pack('<'+'I'*len(assignment),*assignment)
+        return [(4,1,number,NONE,pin),(4,2,number,NONE,pout)]
+
+    def test_imu_invalid_result_and_nsec(self):
+        for p in (struct.pack('<IBB',0,0,2),struct.pack('<IBBII6d',0,0,0,1,10**9,*range(6))):
+            with self.subTest(payload=p):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire([(1,3,NONE,NONE,p)])))
+
+    def test_exactly_one_voxel_pair_per_frame(self):
+        for stages in ([self.frame()], [self.frame(),self.frame(1)]+self.pair(1),
+                       [self.frame()]+self.pair()+self.pair()):
+            with self.subTest(stages=stages):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire(stages)))
+
+    def test_voxel_counts_and_coverage(self):
+        for pair in (self.pair(times=()),self.pair(times=(2,)),
+                     self.pair(times=(),assignment=(),points=()),
+                     self.pair(times=(0,),assignment=(),points=()),
+                     self.pair(times=(2,),assignment=(),points=()),
+                     self.pair(assignment=(1,)),self.pair(assignment=(NONE,))):
+            with self.subTest(pair=pair):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire([self.frame()]+pair)))
+
+    def test_sync_flags_and_queue_identifiers(self):
+        cases=[(self.frame(first=False),0),(self.frame(1,first=True),1),
+               (self.frame(front=4,count=0),0),(self.frame(front=NONE,count=1),0),
+               (self.frame(added=1,added_first=NONE),0)]
+        for bad,number in cases:
+            stages=([self.frame()]+self.pair()) if number else []
+            with self.subTest(frame=bad):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire(stages+[bad]+self.pair(number))))
+
+    def test_time_groups_and_sorted_curvature(self):
+        descending=((1,2,3,4,5),(2,3,4,5,3))
+        for pair in (self.pair(times=(0,1)),
+                     self.pair(times=(1,1),assignment=(0,1),points=descending),
+                     self.pair(times=(2,),assignment=(0,1),points=descending)):
+            with self.subTest(pair=pair):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire([self.frame()]+pair)))
+
+    def test_input_record_sequence(self):
+        for recs in ((NONE,),(1,),(0,2),(0,0)):
+            stages=[(1,3,NONE,NONE,struct.pack('<IBB',rec,0,1)) for rec in recs]
+            with self.subTest(recs=recs):
+                with self.assertRaises(ValueError):tf.check(io.BytesIO(self.wire(stages)))
+
+    def test_sync_record_identifiers_and_initialization(self):
+        valid=self.frame()
+        for lidar,trigger in ((NONE,2),(1,NONE),(3,2)):
+            payload=struct.pack('<II',lidar,trigger)+valid[4][8:]
+            with self.subTest(lidar=lidar,trigger=trigger):
+                with self.assertRaises(ValueError):
+                    tf.check(io.BytesIO(self.wire([(2,3,0,NONE,payload)]+self.pair())))
+        with self.assertRaises(ValueError):
+            tf.check(io.BytesIO(self.wire([self.frame(added=1,added_first=0)]+self.pair())))
+
+    def test_abnormal_terminal_allows_interrupted_stage(self):
+        for stages in ([(3,2,NONE,NONE,struct.pack('<II',0,0))],
+                       [self.frame()],[self.frame()]+self.pair()[:1]):
+            for reason in (0,1,2):
+                wire=self.wire(stages)[:-23]+record(call=len(stages),payload=struct.pack('<BI',reason,len(stages)))
+                with self.subTest(stages=stages,reason=reason):
+                    if reason==0:
+                        with self.assertRaises(ValueError):tf.check(io.BytesIO(wire))
+                    else:self.assertEqual(tf.check(io.BytesIO(wire))[2],reason)
+
+
+class SourceTests(unittest.TestCase):
+    def make_files(self, directory, broken=None):
+        root=Path(directory)
+        # Three output voxels form a 3-cycle in time order. Paired inputs make
+        # reconstruction sensitive to both the assignment and f32 accumulation.
+        points=[(0,0,0,2,3),(2,0,0,4,1),(4,0,0,6,2),
+                (0.5,0,0,4,3),(2.5,0,0,6,1),(4.5,0,0,8,2)]
+        raw=b''.join(struct.pack('<5f',*p) for p in points)
+        imu_header=struct.pack('<III',0,1,250000000)+string('imu')
+        imu=imu_header+struct.pack('<4d',0,0,0,1)+bytes(72)+struct.pack('<3d',1,2,3)+bytes(72)+struct.pack('<3d',4,5,6)+bytes(72)
+        lidar=struct.pack('<III',0,2,0)+string('lidar')+struct.pack('<QIB3xI',0,6,0,6)
+        lidar+=b''.join(struct.pack('<IfffBBB',0,*p[:3],int(p[3]),0,0) for p in points)
+        plin=b'PLIOIN01'+struct.pack('<II',1,0)
+        for kind,sec,nsec,p in [(1,1,250000000,imu),(3,2,0,lidar)]:
+            plin+=struct.pack('<B3xIIIII',kind,sec,nsec,sec,nsec,len(p))+p
+        a=struct.pack('<IBBII6d',0,0,0,1,250000000,1,2,3,4,5,6)
+        if broken=='rec':a=struct.pack('<I',7)+a[4:]
+        if broken=='imu_time':a=a[:10]+struct.pack('<I',250000001)+a[14:]
+        if broken=='imu_angular':a=a[:14]+struct.pack('<d',1.5)+a[22:]
+        s2a=struct.pack('<II',1,6)+raw+struct.pack('<6I',*range(6))
+        if broken=='point':s2a=s2a[:8]+struct.pack('<f',0.125)+s2a[12:]
+        if broken=='index':s2a=s2a[:-4]+struct.pack('<I',6)
+        sync=struct.pack('<IIddBB4dI4I',7 if broken=='lidar_rec' else 1,1,
+                         2.125 if broken=='begin' else 2,2.003,0,1,9.81,0,0,-9.81,0,NONE,NONE,NONE,0)
+        out=[(2.25,0,0,5,1),(4.25,0,0,7,2),(0.25,0,0,3,3)]
+        assignment=[2,0,1,2,0,1]
+        if broken=='assignment':assignment=[0,1,2,0,1,2]  # Still covers every output.
+        pout=struct.pack('<I',len(out))+b''.join(struct.pack('<5f',*p) for p in out)
+        pout+=struct.pack('<I',len(out))+struct.pack('<'+'I'*len(out),*([1]*len(out)))+struct.pack('<6I',*assignment)
+        if broken=='output_count':pout=struct.pack('<I',4)+pout[4:]
+        stages=[(1,3,NONE,NONE,a),(3,2,NONE,NONE,s2a),
+                (1,3,NONE,NONE,struct.pack('<IBB',1,1,0)),(2,3,0,NONE,sync),
+                (4,1,0,NONE,struct.pack('<IQ',6,tf.xxhash64(raw))),(4,2,0,NONE,pout)]
+        trace=StageTests().wire(stages)
+        log='records imu=1 lidar=1 odometry=1 cloud_frames=1\n'
+        if broken=='records':log=log.replace('imu=1','imu=2')
+        if broken=='loop_back':log+='imu loop back\n'
+        files=[trace,plin,log.encode(),struct.pack('<II',1,6)+raw,b'2 3000000 3\n']
+        paths=[root/name for name in ('trace.bin','input.plin','run.log','dump.bin','cloud_frames.txt')]
+        for path,data in zip(paths,files):path.write_bytes(data)
+        return paths
+
+    def test_independent_sources_and_single_corruptions(self):
+        with tempfile.TemporaryDirectory() as directory,contextlib.redirect_stdout(io.StringIO()):
+            sources.check(*self.make_files(directory))
+            for broken in ('rec','imu_time','imu_angular','point','index','lidar_rec','begin',
+                           'output_count','assignment','records','loop_back'):
+                with self.subTest(broken=broken):
+                    with self.assertRaises(ValueError):sources.check(*self.make_files(directory,broken))
+
+    def make_two_frames(self,directory,broken=None):
+        paths=self.make_files(directory)
+        records=list(sources.plin(paths[1]))
+        with paths[1].open('ab') as f:
+            for (kind,sec,nsec,message),new_sec in zip(records,(3,4)):
+                message=message[:4]+struct.pack('<II',new_sec,nsec)+message[12:]
+                f.write(struct.pack('<B3xIIIII',kind,new_sec,nsec,new_sec,nsec,len(message))+message)
+        f=io.BytesIO(paths[0].read_bytes());tf.read_header(f);stages=[]
+        while True:
+            stage,kind,call,frame,grp,n=struct.unpack('<BBIIII',tf.exact(f,18));p=tf.exact(f,n)
+            if stage==255:break
+            stages.append((stage,kind,frame,grp,p))
+        second=[]
+        for stage,kind,frame,grp,p in stages:
+            if stage==1:
+                rec=struct.unpack_from('<I',p)[0]+2;p=struct.pack('<I',rec)+p[4:]
+                if rec==2:p=p[:6]+struct.pack('<I',3)+p[10:]
+            elif stage==3:p=struct.pack('<I',3)+p[4:]
+            elif stage==2:
+                # Frame 1 has no first-frame gravity block and no appended IMU.
+                p=struct.pack('<IIddBBI4I',3,4 if broken=='trigger' else 3,4,
+                              4.5 if broken=='end_and_cloud' else 4.003,0,0,0,NONE,NONE,NONE,0)
+            elif stage==4 and kind==1:
+                n,h=struct.unpack('<IQ',p)
+                if broken=='input_hash':h^=1
+                if broken=='input_count':n=5
+                p=struct.pack('<IQ',n,h)
+            elif stage==4 and kind==2 and broken=='input_count':p=p[:-4]
+            second.append((stage,kind,1 if frame!=NONE else NONE,grp,p))
+        paths[0].write_bytes(StageTests().wire(stages+second))
+        dump=paths[3].read_bytes();paths[3].write_bytes(dump+struct.pack('<I',3)+dump[4:])
+        paths[2].write_text('records imu=2 lidar=2 odometry=2 cloud_frames=2\n')
+        paths[4].write_bytes(paths[4].read_bytes()+(b'4 500000000 3\n' if broken=='end_and_cloud' else b'4 3000000 3\n'))
+        return paths
+
+    def test_two_frames_inlet_trigger_and_independent_end(self):
+        with tempfile.TemporaryDirectory() as directory,contextlib.redirect_stdout(io.StringIO()):
+            sources.check(*self.make_two_frames(directory))
+            for broken in ('input_hash','input_count','trigger','end_and_cloud'):
+                with self.subTest(broken=broken):
+                    with self.assertRaises(ValueError):sources.check(*self.make_two_frames(directory,broken))
+
+
 class InputCutTests(unittest.TestCase):
     def source(self, directory):
         path=Path(directory)/'input.plin'
         lidar=struct.pack('<B3xIIIII',3,1,0,1,0,3)+b'xyz'
         path.write_bytes(b'PLIOIN01'+struct.pack('<II',1,0)+lidar)
         return path
+
+    def test_cut_stops_before_following_imu(self):
+        with tempfile.TemporaryDirectory() as d:
+            source=self.source(d); first=source.read_bytes()
+            source.write_bytes(first+struct.pack('<B3xIIIII',1,1,0,1,0,1)+b'i'+first[16:])
+            dest=Path(d)/'cut.plin'; inputs.cut(source,dest,1)
+            self.assertEqual(dest.read_bytes(),first)
+
+    def test_mutations(self):
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/'input.plin'
+            records=[]
+            for kind,sec in [(1,10),(3,11),(1,12),(3,13)]:
+                payload=struct.pack('<III',99,sec,100)+string('map')
+                if kind==3:
+                    payload+=struct.pack('<QIB3xI',0,2,0,2)+struct.pack('<IfffBBB',0,1,2,3,4,0,0)*2
+                else: payload+=bytes(296)
+                records.append(struct.pack('<B3xIIIII',kind,sec,100,sec,100,len(payload))+payload)
+            source.write_bytes(b'PLIOIN01'+struct.pack('<II',1,0)+b''.join(records))
+            reverse=Path(d)/'reverse.plin';inputs.reverse(source,reverse,2)
+            data=reverse.read_bytes(); offset=16+len(records[0])+len(records[1])
+            self.assertEqual(struct.unpack_from('<II',data,offset+12),(9,999000100))
+            self.assertEqual(struct.unpack_from('<II',data,offset+28),(9,999000100))
+            blind=Path(d)/'blind.plin';inputs.blind(source,blind,3)
+            before=source.read_bytes();after=blind.read_bytes();start=16+sum(map(len,records[:3]))+24+19+20
+            expected=bytearray(before)
+            for i in range(2):expected[start+19*i+4:start+19*i+16]=bytes(12)
+            self.assertEqual(after,expected)
+            for operation in (inputs.reverse,inputs.blind):
+                with self.assertRaises(FileExistsError): operation(source,blind,3)
+            with self.assertRaises(ValueError):inputs.reverse(source,Path(d)/'bad.plin',0)
+            with self.assertRaises(ValueError):inputs.blind(source,Path(d)/'bad.plin',2)
 
     def test_short_input_leaves_no_partial_output(self):
         with tempfile.TemporaryDirectory() as d:
@@ -211,13 +486,44 @@ def fixture_tests(path):
                                        ('full-repeat',0,1),('divergence-thin',1,64),('divergence-no-thin',1,1)]:
                 with self.subTest(name=name):
                     h,count,reason=self.check((d/name/'trace.bin').read_bytes())
-                    self.assertEqual((h['mode'],h['interval'],h['first'],count,reason),(mode,interval,100,0,0))
+                    self.assertEqual((h['mode'],h['interval'],h['first'],reason),(mode,interval,100,0))
+                    self.assertGreater(count,0) if mode==0 else self.assertEqual(count,0)
                     # Implementation instructions §3.4: the provisional PLIN must
                     # produce at least 10 odometry outputs, rather than a copied run result.
                     match=re.search(r'\bodometry=(\d+)\b',(d/name/'run.log').read_text())
                     self.assertIsNotNone(match)
                     self.assertGreaterEqual(int(match.group(1)),10)
             self.assertEqual((d/'full-no-thin/trace.bin').read_bytes(),(d/'full-repeat/trace.bin').read_bytes())
+
+        def test_stage_fixture(self):
+            data=(directory/'stages.bin').read_bytes()
+            tf.check(io.BytesIO(data)); stream=io.BytesIO(data);tf.read_header(stream)
+            values=[]
+            while True:
+                stage,kind,call,frame,grp,n=struct.unpack('<BBIIII',stream.read(18))
+                payload=stream.read(n)
+                if stage==255:break
+                values.append((stage,kind,frame,payload))
+            pl=struct.pack('<5f',1,2,3,4,5)
+            first=(struct.pack('<IIddBBd3dII4I',2,3,1.25,2.5,1,1,9.75,7,8,9,2,3,4,5,6,7))
+            second=struct.pack('<IIddBBI4I',2,3,1.25,2.5,1,0,0,4,5,6,7)
+            expected=[(1,3,NONE,struct.pack('<IBBII6d',0,0,0,12,34,1,2,3,4,5,6)),
+                      (1,3,NONE,struct.pack('<IBB',1,0,1)),
+                      (3,2,NONE,struct.pack('<II',2,1)+pl+struct.pack('<I',17)),
+                      (1,3,NONE,struct.pack('<IBB',2,1,0)),
+                      (3,2,NONE,struct.pack('<II',3,0)),(1,3,NONE,struct.pack('<IBB',3,1,2)),
+                      (2,3,0,first),(4,1,0,struct.pack('<IQ',1,tf.xxhash64(pl))),
+                      (4,2,0,struct.pack('<I',1)+pl+struct.pack('<III',1,1,0)),
+                      (2,3,1,second),(4,1,1,struct.pack('<IQ',0,tf.xxhash64(b''))),
+                      (4,2,1,struct.pack('<III',0,1,1))]
+            self.assertEqual(values,expected)
+            # Every individual field omission must invalidate the corresponding payload.
+            for stage,kind,frame,payload in values:
+                with self.subTest(stage=stage,kind=kind,frame=frame):
+                    with self.assertRaises(ValueError):
+                        tf.decode_payload(stage,kind,payload[:-1],1 if frame==0 else 0)
+                    with self.assertRaises(ValueError):
+                        tf.decode_payload(stage,kind,payload[:-4],1 if frame==0 else 0)
 
         def test_wrapper_retry(self):
             d=directory/'runner-devfull'
@@ -264,7 +570,7 @@ def fixture_tests(path):
             with self.assertRaises(AssertionError): verify(bad)
         def test_all_cpp_trace_files(self):
             expected={'valid':0,'valid-divergence':0,'reason1':1,'rec':2,'close':0,'finish-none':2,
-                      'canonical':None,'partial':None}
+                      'canonical':None,'partial':None,'stages':0}
             expected.update({f'overflow{i}':2 for i in range(3)})
             expected.update({f'pid{i}':reason for i,reason in enumerate((0,2,2,2,2,2))})
             expected.update({f'pid-large{i}':2 for i in range(3)})
@@ -280,7 +586,7 @@ def fixture_tests(path):
     return FixtureTests
 
 def suite(fixtures=None):
-    classes=[HashTests,FormatTests,InputCutTests,WrapperTests]
+    classes=[HashTests,FormatTests,InputCutTests,WrapperTests,StageTests,ReviewFormatTests,SourceTests]
     if fixtures is not None:
         classes.append(fixture_tests(fixtures))
     return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in classes)
