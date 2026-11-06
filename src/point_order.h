@@ -23,7 +23,7 @@ inline void sort_by_time(PointCloudXYZI &cloud)
                      [](const PointType &x, const PointType &y) { return x.curvature < y.curvature; });
 }
 
-// Optional permutation: sorted position -> original position.
+// 任意の写像の出力先: ソート後の位置から元の位置へ。
 inline void sort_by_time(PointCloudXYZI &cloud, std::vector<uint32_t>* permutation)
 {
     if (!permutation) { sort_by_time(cloud); return; }
@@ -35,7 +35,7 @@ inline void sort_by_time(PointCloudXYZI &cloud, std::vector<uint32_t>* permutati
     for (size_t i=0;i<points.size();++i) cloud.points[i]=points[(*permutation)[i]];
 }
 
-// Convert voxel output indices to indices after the same stable time sort.
+// ボクセルの出力の添字を、同じ安定な時刻ソートの後の添字に写す。
 inline void sort_by_time_and_remap(PointCloudXYZI& cloud, std::vector<uint32_t>& assignment)
 {
     std::vector<uint32_t> permutation;

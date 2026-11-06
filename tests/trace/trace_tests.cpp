@@ -1,6 +1,7 @@
 #include "trace.h"
 #include "point_order.h"
 #include "ivox/ivox3d.h"
+#include "IMU_Processing.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
 #include <fstream>
@@ -63,13 +64,13 @@ TEST(Canonical, Fixture) {
 }
 TEST(Writer, EndsAndSkippedCalls) {
     Writer w(dir()+"/valid.bin",header());
-    Bytes p; p.u32(123); EXPECT_EQ(w.record(5,3,NONE,NONE,p),0u);
-    EXPECT_EQ(w.record(6,2,3,4,p),1u); w.finish();
+    Bytes p; p.u32(123); EXPECT_EQ(w.record(8,3,NONE,NONE,p),0u);
+    EXPECT_EQ(w.record(9,2,3,4,p),1u); w.finish();
     terminal(dir()+"/valid.bin",0,2,2);
     auto b=read(dir()+"/valid.bin"); const size_t start=header().bytes().data.size();
     ASSERT_EQ(b.size(),start+22+22+23);
-    EXPECT_EQ(b[start],5); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],4); EXPECT_EQ(b[start+18],123);
-    EXPECT_EQ(b[start+22],6); EXPECT_EQ(b[start+23],2); EXPECT_EQ(b[start+24],1);
+    EXPECT_EQ(b[start],8); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],4); EXPECT_EQ(b[start+18],123);
+    EXPECT_EQ(b[start+22],9); EXPECT_EQ(b[start+23],2); EXPECT_EQ(b[start+24],1);
     EXPECT_EQ(b[start+28],3); EXPECT_EQ(b[start+32],4);
     auto divergence=header(); divergence.mode=1;
     Writer skipped(dir()+"/valid-divergence.bin",divergence);
@@ -193,8 +194,16 @@ TEST(Stages, PayloadFixture) {
     emit(3,2,NONE,payload_s2a(3,PointCloudXYZI(),{}));emit(1,3,NONE,payload_s1a(3,1,2));
     SyncPayload s;s.lidar_rec=2;s.trigger_rec=3;s.begin=1.25;s.end=2.5;s.need_init=true;s.first=true;
     s.gravity_norm=9.75;s.gravity=V3D(7,8,9);s.added=2;s.added_first=3;s.last=4;s.next=5;s.front=6;s.count=7;
-    emit(2,3,0,payload_s1b(s));emit(4,1,0,payload_s2b_in(c));emit(4,2,0,payload_s2b_out(c,{1},{0}));
-    s.first=false;s.added=0;emit(2,3,1,payload_s1b(s));emit(4,1,1,payload_s2b_in(PointCloudXYZI()));
+    MeasureGroup meas;for(uint32_t seq:{1u,2u}) {sensor_msgs::Imu::Ptr i(new sensor_msgs::Imu());i->header.seq=seq;meas.imu.push_back(i);}
+    emit(2,3,0,payload_s1b(s));
+    emit(5,1,0,payload_s3a_in(true,1,V3D::Zero(),V3D::Zero(),meas));
+    emit(5,2,0,payload_s3a_out(V3D(1,2,3),V3D(4,5,6),false,3,true));
+    emit(4,1,0,payload_s2b_in(c));emit(4,2,0,payload_s2b_out(c,{1},{0}));
+    emit(3,2,NONE,payload_s2a(4,c,{19}));emit(1,3,NONE,payload_s1a(4,1,0));
+    s.first=false;s.added=0;s.lidar_rec=4;s.trigger_rec=4;emit(2,3,1,payload_s1b(s));
+    emit(5,1,1,payload_s3a_in(false,3,V3D(1,2,3),V3D(4,5,6),meas));
+    emit(5,2,1,payload_s3a_out(V3D(2,3,4),V3D(5,6,7),false,5,true));
+    emit(4,1,1,payload_s2b_in(PointCloudXYZI()));
     emit(4,2,1,payload_s2b_out(PointCloudXYZI(),{1},{}));w.finish();
 }
 
@@ -233,4 +242,104 @@ TEST(PointOrder, OverflowPassThroughAssignmentRemap) {
     sort_by_time_and_remap(out,assignment);
     EXPECT_EQ(assignment,(std::vector<uint32_t>{2,0,1}));
     EXPECT_EQ(out[0].x,100000);EXPECT_EQ(out[1].x,200000);EXPECT_EQ(out[2].x,0);
+}
+
+TEST(Initialization, BranchOutputPreservesRotation) {
+    ImuProcess imu; imu.gravity_=V3D(0,0,-9.81);
+    const V3D inputs[]={V3D(0,0,-9.81),V3D(0,0,9.81),V3D(1,2,-9)};
+    for(uint8_t i=0;i<3;++i) {
+        V3D v=inputs[i]; M3D a,b; uint8_t branch=255;
+        imu.Set_init(v,a,&branch); imu.Set_init(v,b,nullptr);
+        EXPECT_EQ(branch,i); EXPECT_EQ(std::memcmp(a.data(),b.data(),9*sizeof(double)),0);
+    }
+}
+
+TEST(Initialization, MapSummaryAndEvictions) {
+    using Vox=faster_lio::IVox<3,faster_lio::IVoxNodeType::DEFAULT,PointType>;
+    Vox::Options options; options.resolution_=1;options.capacity_=3;
+    Vox a(options),b(options);std::vector<std::pair<Vox::KeyType,uint32_t>> evicted;
+    Vox::PointVector points;
+    // Capacity 3 retains 2 cells. Touch x=0 before inserting x=2, then x=3.
+    for(float x:{0.1f,1.1f,0.2f,2.1f,3.1f}) {PointType p{};p.x=x;points.push_back(p);}
+    a.AddPoints(points,&evicted);b.AddPoints(points);
+    ASSERT_EQ(evicted.size(),2u);
+    EXPECT_EQ(evicted[0].first,Vox::KeyType(1,0,0));EXPECT_EQ(evicted[0].second,1u);
+    EXPECT_EQ(evicted[1].first,Vox::KeyType(0,0,0));EXPECT_EQ(evicted[1].second,2u);
+    Bytes expected;expected.CELL({{3,0,0}},1);expected.u32(4);expected.CELL({{2,0,0}},1);expected.u32(3);
+    EXPECT_EQ(map_summary_bytes(a).data,expected.data);
+    EXPECT_EQ(hash_map(a),xxhash64(expected.data.data(),expected.data.size()));
+    EXPECT_EQ(map_summary_bytes(a).data,map_summary_bytes(b).data);
+    // 容量2ではセルを1つだけ保持し、新規セルごとに直前のセルを退避する。
+    options.capacity_=2;Vox small(options);evicted.clear();small.AddPoints(points,&evicted);
+    ASSERT_EQ(evicted.size(),4u);
+    const int keys[]={0,1,0,2};
+    for(size_t i=0;i<4;++i) {EXPECT_EQ(evicted[i].first,Vox::KeyType(keys[i],0,0));EXPECT_EQ(evicted[i].second,1u);}
+    Bytes one;one.CELL({{3,0,0}},1);one.u32(4);EXPECT_EQ(map_summary_bytes(small).data,one.data);
+    std::ofstream f(dir()+"/map-summary.raw",std::ios::binary);
+    f.write(reinterpret_cast<const char*>(expected.data.data()),expected.data.size());ASSERT_TRUE(f.good());
+}
+
+TEST(Initialization, PayloadFixturesAndNonfinite) {
+    state_output s; s.pos=V3D(1,2,3);
+    s.rot=SO3(Eigen::Quaterniond(0.5,0.5,0.5,0.5).toRotationMatrix());
+    s.offset_R_L_I=SO3(Eigen::Quaterniond(0.5,-0.5,0.5,0.5).toRotationMatrix());
+    int v=4;auto vec=[&](auto& x){for(int i=0;i<3;++i)x[i]=v++;};
+    vec(s.offset_T_L_I);vec(s.vel);vec(s.omg);vec(s.acc);vec(s.gravity);vec(s.bg);vec(s.ba);
+    Eigen::Matrix<double,30,30> cov;
+    for(int r=0;r<30;++r)for(int c=0;c<30;++c)cov(r,c)=100*r+c+0.25;
+    PointCloudXYZI points;PointType p{};p.x=1;p.y=2;p.z=3;p.intensity=4;p.curvature=5;points.push_back(p);
+    MeasureGroup meas; sensor_msgs::Imu::Ptr imu(new sensor_msgs::Imu());imu->header.seq=10;meas.imu.push_back(imu);
+    using Key=Eigen::Vector3i;
+    std::vector<std::pair<Key,uint32_t>> evicted{{Key(-1,2,-3),4}};
+    std::vector<Bytes> payloads{
+        payload_s3a_in(true,1,V3D(0,0,0),V3D(0,0,0),meas),
+        payload_s3a_out(V3D(1,2,3),V3D(4,5,6),false,102,false),
+        payload_s3b_in(V3D(1,2,3),9.75,s,cov),payload_s3b_out(2,s,cov,true),
+        payload_s3c_in(s,points,17),payload_s3c_out(points,false,0,0,evicted,42),
+        payload_s3c_out(points,true,0,18,evicted,42)};
+    std::ofstream f(dir()+"/initialization.raw",std::ios::binary);
+    for(const auto& payload:payloads) {Bytes b;b.u32(payload.data.size());b.data.insert(b.data.end(),payload.data.begin(),payload.data.end());f.write(reinterpret_cast<const char*>(b.data.data()),b.data.size());}
+    ASSERT_TRUE(f.good());
+    EXPECT_EQ(payload_s3b_out(2,s,cov,false).data,(std::vector<uint8_t>{0,0}));
+    s.ba[2]=std::numeric_limits<double>::quiet_NaN();cov(29,28)=std::numeric_limits<double>::infinity();
+    EXPECT_EQ(payload_s3b_out(2,s,cov,false).data,(std::vector<uint8_t>{1,1}));
+    auto full=payload_s3b_out(2,s,cov,true);EXPECT_EQ(full.data[full.data.size()-2],1);EXPECT_EQ(full.data.back(),1);
+}
+
+TEST(Initialization, NonfiniteEveryComponent) {
+    state_output state;
+    Eigen::Matrix<double,30,30> cov=Eigen::Matrix<double,30,30>::Identity();
+    std::vector<double*> components;
+    auto vec=[&](auto& v){for(int i=0;i<3;++i)components.push_back(&v[i]);};
+    auto matrix=[&](auto& m){for(int r=0;r<3;++r)for(int c=0;c<3;++c)components.push_back(&m(r,c));};
+    vec(state.pos);matrix(state.rot);matrix(state.offset_R_L_I);vec(state.offset_T_L_I);
+    vec(state.vel);vec(state.omg);vec(state.acc);vec(state.gravity);vec(state.bg);vec(state.ba);
+    ASSERT_EQ(components.size(),42u);
+    EXPECT_FALSE(state_nonfinite(state));
+    const double bad_values[]={std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()};
+    size_t state_checked=0,cov_checked=0;
+    for(double bad:bad_values) {
+        for(size_t i=0;i<components.size();++i) {
+            SCOPED_TRACE(i);
+            SCOPED_TRACE(std::isnan(bad)?"NaN":"Inf");
+            const double saved=*components[i];*components[i]=bad;
+            EXPECT_TRUE(state_nonfinite(state));
+            EXPECT_EQ(payload_s3b_out(0,state,cov,false).data,(std::vector<uint8_t>{1,0}));
+            const auto full=payload_s3b_out(0,state,cov,true);
+            EXPECT_EQ(full.data[full.data.size()-2],1);EXPECT_EQ(full.data.back(),0);
+            *components[i]=saved;++state_checked;
+        }
+        for(const auto& rc:std::vector<std::pair<int,int>>{{0,0},{0,29},{17,11},{29,29}}) {
+            SCOPED_TRACE(rc.first);
+            SCOPED_TRACE(rc.second);
+            const double saved=cov(rc.first,rc.second);cov(rc.first,rc.second)=bad;
+            EXPECT_FALSE(state_nonfinite(state));
+            EXPECT_EQ(payload_s3b_out(0,state,cov,false).data,(std::vector<uint8_t>{0,1}));
+            const auto full=payload_s3b_out(0,state,cov,true);
+            EXPECT_EQ(full.data[full.data.size()-2],0);EXPECT_EQ(full.data.back(),1);
+            cov(rc.first,rc.second)=saved;++cov_checked;
+        }
+    }
+    EXPECT_EQ(state_checked,84u);EXPECT_EQ(cov_checked,8u);
+    EXPECT_EQ(payload_s3b_out(0,state,cov,false).data,(std::vector<uint8_t>{0,0}));
 }

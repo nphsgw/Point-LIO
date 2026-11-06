@@ -34,7 +34,7 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
     {
         ROS_ERROR("lidar loop back, clear buffer");
-        if (g_trace) if (!cut_frame_init && !con_frame) {
+        if (g_trace) {
             g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,1) : trace::Bytes{},g_trace->full());
         }
         // lidar_buffer.shrink_to_fit();
@@ -68,7 +68,7 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
     {
     PointCloudXYZI::Ptr  ptr(new PointCloudXYZI(20000,1));
     p_pre->process(msg, ptr);
-    if (g_trace) if (!con_frame) {
+    if (g_trace) {
         const bool full=g_trace->full();
         g_trace->record(3,2,trace::NONE,trace::NONE,full ? trace::payload_s2a(trace::rec_from_seq(msg->header.seq),*ptr,*p_pre->source_indices) : trace::Bytes{},full);
     }
@@ -127,7 +127,7 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
     {
         ROS_ERROR("lidar loop back, clear buffer");
-        if (g_trace) if (!cut_frame_init && !con_frame) {
+        if (g_trace) {
             g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,1) : trace::Bytes{},g_trace->full());
         }
 
@@ -161,7 +161,7 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
     {
     PointCloudXYZI::Ptr  ptr(new PointCloudXYZI(10000,1));
     p_pre->process(msg, ptr); 
-    if (g_trace) if (!con_frame) {
+    if (g_trace) {
         const bool full=g_trace->full();
         g_trace->record(3,2,trace::NONE,trace::NONE,full ? trace::payload_s2a(trace::rec_from_seq(msg->header.seq),*ptr,*p_pre->source_indices) : trace::Bytes{},full);
     }

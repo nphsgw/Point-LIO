@@ -440,7 +440,7 @@ void downsample_frame(std::vector<uint32_t>* assignment)
             }
 }
 
-void init_attitude()
+void init_attitude(uint8_t* branch)
 {
                     V3D tmp_gravity;
                     if (imu_en)
@@ -451,7 +451,7 @@ void init_attitude()
                     }
                     // V3D tmp_gravity << VEC_FROM_ARRAY(gravity_init);
                     M3D rot_init;
-                    p_imu->Set_init(tmp_gravity, rot_init);
+                    p_imu->Set_init(tmp_gravity, rot_init, branch);
                     kf_input.x_.rot = rot_init;
                     kf_output.x_.rot = rot_init;
                     // kf_input.x_.rot; //.normalize();
@@ -459,7 +459,7 @@ void init_attitude()
                     kf_output.x_.acc = - rot_init.transpose() * kf_output.x_.gravity;
 }
 
-void init_map_frame(MappingOutput &out)
+void init_map_frame(MappingOutput &out,std::vector<std::pair<Eigen::Vector3i,uint32_t>>* evicted)
 {
                 feats_down_world->resize(feats_undistort->size());
                 for(int i = 0; i < feats_undistort->size(); i++)
@@ -476,7 +476,8 @@ void init_map_frame(MappingOutput &out)
                 {init_map = false;}
                 else
                 {   
-                    ivox_->AddPoints(init_feats_world->points);
+                    if (g_trace) g_trace->check_pid_insertion(ivox_->next_pid(), init_feats_world->size());
+                    ivox_->AddPoints(init_feats_world->points,evicted);
                     publish_init_map(out); //(pubLaserCloudFullRes);
                     
                     init_feats_world.reset(new PointCloudXYZI());
@@ -661,7 +662,15 @@ void process_measures(MappingOutput &out)
             {
                 if (!p_imu->imu_need_init_)
                 { 
-                    init_attitude();
+                    if(g_trace) {
+                        const bool full=g_trace->full();
+                        g_trace->record(6,1,g_trace->last_frame(),trace::NONE,
+                            full?trace::payload_s3b_in(p_imu->mean_acc,G_m_s2,kf_output.x_,kf_output.get_P()):trace::Bytes{},full);
+                        uint8_t branch;
+                        init_attitude(&branch);
+                        g_trace->record(6,2,g_trace->last_frame(),trace::NONE,
+                            trace::payload_s3b_out(branch,kf_output.x_,kf_output.get_P(),full));
+                    } else init_attitude();
                 }
                 else{
                 return;}
@@ -669,7 +678,18 @@ void process_measures(MappingOutput &out)
             /*** initialize the map ***/
             if(!init_map)
             {
-                init_map_frame(out);
+                if(g_trace) {
+                    const bool full=g_trace->full();
+                    uint32_t first_pid=0;
+                    trace::EvictedCells evicted;
+                    if(full) first_pid=ivox_->next_pid();
+                    g_trace->record(7,1,g_trace->last_frame(),trace::NONE,
+                        full?trace::payload_s3c_in(kf_output.x_,*feats_undistort,init_feats_world->size()):trace::Bytes{},full);
+                    init_map_frame(out,full?&evicted:nullptr);
+                    g_trace->record(7,2,g_trace->last_frame(),trace::NONE,
+                        full?trace::payload_s3c_out(*feats_down_world,init_map,first_pid,
+                            init_map?ivox_->next_pid()-first_pid:0,evicted,init_map?trace::hash_map(*ivox_):0):trace::Bytes{},full);
+                } else init_map_frame(out);
                 return;
             }
 

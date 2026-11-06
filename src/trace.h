@@ -61,6 +61,34 @@ struct SyncPayload {
 Bytes payload_s1b(const SyncPayload& s);
 Bytes payload_s2b_in(const PointCloudXYZI& points);
 Bytes payload_s2b_out(const PointCloudXYZI& points,const std::vector<int>& times,const std::vector<uint32_t>& assignment);
+Bytes payload_s3a_in(bool first,int32_t N,const V3D& acc,const V3D& gyr,const MeasureGroup& meas);
+Bytes payload_s3a_out(const V3D& acc,const V3D& gyr,bool first,int32_t N,bool need_init);
+bool state_nonfinite(const state_output& s);
+template<class M> Bytes payload_s3b_in(const V3D& acc,double gravity,const state_output& s,const M& cov) {
+    Bytes b;b.V3(acc);b.f64(gravity);b.STATE(s);b.H(hash_cov(cov));return b;
+}
+template<class M> Bytes payload_s3b_out(uint8_t branch,const state_output& s,const M& cov,bool full) {
+    bool cov_bad=false;
+    for(int r=0;r<30;++r) for(int c=0;c<30;++c) if(!std::isfinite(cov(r,c))) cov_bad=true;
+    Bytes b;
+    if(full) {b.u8(branch);b.STATE(s);b.COV(cov);}
+    b.B(state_nonfinite(s));b.B(cov_bad);return b;
+}
+using EvictedCells=std::vector<std::pair<Eigen::Vector3i,uint32_t>>;
+Bytes payload_s3c_in(const state_output& s,const PointCloudXYZI& points,uint32_t accumulated);
+Bytes payload_s3c_out(const PointCloudXYZI& points,bool created,uint32_t first_pid,uint32_t inserted,
+                      const EvictedCells& evicted,uint64_t summary);
+template<class Map> Bytes map_summary_bytes(const Map& map) {
+    Bytes b;
+    map.visit_cells_lru([&](const auto& key,const auto& node) {
+        b.CELL({{key[0],key[1],key[2]}},node.Size());
+        for(auto pid:node.pids()) b.u32(pid);
+    });
+    return b;
+}
+template<class Map> uint64_t hash_map(const Map& map) {
+    const auto b=map_summary_bytes(map);return xxhash64(b.data.data(),b.data.size());
+}
 struct Header {
     uint8_t mode=0, writer=0;
     bool dirty=false;

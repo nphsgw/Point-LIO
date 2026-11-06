@@ -95,6 +95,34 @@ Bytes payload_s2b_out(const PointCloudXYZI& points,const std::vector<int>& times
     Bytes b;b.u32(points.size());for(const auto& p:points)b.PL(p);
     b.u32(times.size());for(auto t:times)b.u32(t);for(auto a:assignment)b.u32(a);return b;
 }
+Bytes payload_s3a_in(bool first,int32_t N,const V3D& acc,const V3D& gyr,const MeasureGroup& meas) {
+    Bytes b;b.B(first);b.u32(static_cast<uint32_t>(N));b.V3(acc);b.V3(gyr);b.u32(meas.imu.size());
+    for(const auto& imu:meas.imu)b.u32(rec_from_seq(imu->header.seq));return b;
+}
+Bytes payload_s3a_out(const V3D& acc,const V3D& gyr,bool first,int32_t N,bool need_init) {
+    Bytes b;b.V3(acc);b.V3(gyr);b.B(first);b.u32(static_cast<uint32_t>(N));b.B(need_init);return b;
+}
+bool state_nonfinite(const state_output& s) {
+    auto bad=[](const auto& v) {for(int i=0;i<3;++i)if(!std::isfinite(v[i]))return true;return false;};
+    if(bad(s.pos) || bad(s.offset_T_L_I) || bad(s.vel) || bad(s.omg) || bad(s.acc) ||
+       bad(s.gravity) || bad(s.bg) || bad(s.ba))return true;
+    for(int r=0;r<3;++r)for(int c=0;c<3;++c)
+        if(!std::isfinite(s.rot(r,c)) || !std::isfinite(s.offset_R_L_I(r,c)))return true;
+    return false;
+}
+Bytes payload_s3c_in(const state_output& s,const PointCloudXYZI& points,uint32_t accumulated) {
+    Bytes b;b.STATE(s);b.u32(points.size());for(const auto& p:points)b.PL(p);b.u32(accumulated);return b;
+}
+Bytes payload_s3c_out(const PointCloudXYZI& points,bool created,uint32_t first_pid,uint32_t inserted,
+                      const EvictedCells& evicted,uint64_t summary) {
+    Bytes b;for(const auto& p:points)b.PW(p);b.B(created);
+    if(created) {
+        b.u32(first_pid);b.u32(inserted);b.u32(evicted.size());
+        for(const auto& cell:evicted)b.CELL({{cell.first[0],cell.first[1],cell.first[2]}},cell.second);
+        b.H(summary);
+    }
+    return b;
+}
 void Header::validate() const {
     if(mode>1 || writer>1 || !hex(commit,40) || build!=(writer==0?"V0":"release") ||
        image.substr(0,7)!="sha256:" || !hex(image.substr(7),64) || !hex(config_sha256,64) || !hex(input_sha256,64) ||

@@ -39,7 +39,13 @@ PYCONFIG
     rc=$?
     set -e
     test "$rc" = 1 || { cat "$dir/run.log"; echo "FAIL: $setting exit=$rc, expected 1"; exit 1; }
-    grep -q "$setting" "$dir/run.log"
+    case $setting in
+      space_down_sample) message="trace requires space_down_sample=true";;
+      imu_en) message="trace requires imu_en=true";;
+      use_imu_as_input) message="trace requires use_imu_as_input=false";;
+      lidar_type) message="trace requires lidar_type=AVIA or OUST64";;
+    esac
+    grep -Fq "$message" "$dir/run.log"
     python3 -B - "$dir/trace.bin" <<"PYUNFINISHED"
 import sys,struct
 sys.path.insert(0,"/ws/src/point_lio/tests/trace")
@@ -146,6 +152,19 @@ PYMUTATE
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-full "${success[@]}" --trace-no-thin --dump-params /out/modified-full/params.txt > /out/modified-full/run.log 2>&1
   /ws/devel/lib/point_lio/trace_preprocess_dump /out/modified.plin "$config" /out/modified.dump
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/modified-off/$file /out/modified-full/$file; done
+  # 初期地図が複数フレームにまたがる経路。正準設定そのものは変えない。
+  python3 -B - "$config" /out/map20000.yaml <<"PYMAPCONFIG"
+import re,sys
+from pathlib import Path
+text,count=re.subn(r"(?m)^init_map_size: .*", "init_map_size: 20000",Path(sys.argv[1]).read_text())
+assert count==1
+Path(sys.argv[2]).write_text(text)
+PYMAPCONFIG
+  mkdir /out/map20000-off /out/map20000-full
+  OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/map20000.yaml /out/map20000-off --dump-params /out/map20000-off/params.txt > /out/map20000-off/run.log 2>&1
+  success=("${args[@]}");success[2]=/out/map20000-full/trace.bin
+  OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/map20000.yaml /out/map20000-full "${success[@]}" --trace-no-thin --dump-params /out/map20000-full/params.txt > /out/map20000-full/run.log 2>&1
+  for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/map20000-off/$file /out/map20000-full/$file; done
   args[2]=/dev/full
   set +e
   OMP_NUM_THREADS=1 "$bin" /missing /missing /out "${args[@]}"
@@ -156,12 +175,12 @@ PYMUTATE
 '
 
 # The standalone suite must assemble exactly the tests that need no C++ output.
-python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 27 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
+python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 51 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
 # Explicitly requested, missing fixture directories/files must fail rather than skip.
 mkdir "$out/empty-fixtures"
 for fixtures in "$out/missing-fixtures" "$out/empty-fixtures"; do
   set +e
-  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 32 > "$out/missing-fixtures.log" 2>&1
+  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 57 > "$out/missing-fixtures.log" 2>&1
   rc=$?
   set -e
   test "$rc" = 1
@@ -195,9 +214,24 @@ for name in full-thin full-no-thin full-repeat divergence-thin divergence-no-thi
   python3 -B "$repo/tests/trace/trace_format.py" check "$out/$name/trace.bin"
 done
 for name in full-thin full-no-thin full-repeat; do
-  python3 -B "$repo/tests/trace/check_trace_sources.py" "$out/$name/trace.bin" "$out/synthetic.plin" "$out/$name/run.log" "$out/preprocess.dump" "$out/$name/cloud_frames.txt"
+  python3 -B "$repo/tests/trace/check_trace_sources.py" "$out/$name/trace.bin" "$out/synthetic.plin" "$out/$name/run.log" "$out/preprocess.dump" "$out/$name/cloud_frames.txt" "$repo/eval/config/canonical/avia-quick-shack.yaml"
 done
-python3 -B "$repo/tests/trace/check_trace_sources.py" "$out/modified-full/trace.bin" "$out/modified.plin" "$out/modified-full/run.log" "$out/modified.dump" "$out/modified-full/cloud_frames.txt"
+python3 -B "$repo/tests/trace/check_trace_sources.py" "$out/modified-full/trace.bin" "$out/modified.plin" "$out/modified-full/run.log" "$out/modified.dump" "$out/modified-full/cloud_frames.txt" "$repo/eval/config/canonical/avia-quick-shack.yaml"
+python3 -B "$repo/tests/trace/trace_format.py" check "$out/map20000-full/trace.bin"
+python3 -B "$repo/tests/trace/check_trace_sources.py" "$out/map20000-full/trace.bin" "$out/synthetic.plin" "$out/map20000-full/run.log" "$out/preprocess.dump" "$out/map20000-full/cloud_frames.txt" "$out/map20000.yaml"
+python3 -B - "$out/map20000-full/trace.bin" "$repo" <<'PYMAPCOUNTS'
+import sys
+sys.path.insert(0,sys.argv[2]+"/tests/trace")
+import test_trace_format as tests
+import trace_format as tf
+outcomes=[];n=None
+for s,k,f,g,p in tests.read_stages(sys.argv[1]):
+    if (s,k)==(7,1):n=tf.decode_payload(s,k,p)['n']
+    elif (s,k)==(7,2):outcomes.append(tf.decode_payload(s,k,p,n)['created'])
+assert len(outcomes)>=2,outcomes
+assert outcomes==[False]*(len(outcomes)-1)+[True],outcomes
+print('map20000 S3c:',len(outcomes),'created:',outcomes)
+PYMAPCOUNTS
 python3 -B - "$out/modified-full/trace.bin" "$repo" <<'PYCOUNTS'
 import sys,struct
 sys.path.insert(0,sys.argv[2]+"/tests/trace")
@@ -212,5 +246,5 @@ with open(sys.argv[1],"rb") as f:
             d=tf.decode_payload(stage,kind,p);key=(d["type"],d["result"]);counts[key]=counts.get(key,0)+1
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
-python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 32
+python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 57
 echo "trace tests: $out"

@@ -71,7 +71,11 @@ class IVox {
      * add points
      * @param points_to_add
      */
-    void AddPoints(const PointVector& points_to_add);
+    void AddPoints(const PointVector& points_to_add,std::vector<std::pair<KeyType,uint32_t>>* evicted=nullptr);
+
+    template<class F> void visit_cells_lru(F&& f) const {
+        for(const auto& cell:grids_cache_)f(cell.first,cell.second);
+    }
 
     // Trace overflow tests; no effect unless explicitly called.
     void set_next_pid_for_test(uint32_t value) { next_pid_ = value; }
@@ -276,7 +280,7 @@ bool IVox<dim, node_type, PointType>::GetClosestPoint(const PointVector& cloud, 
 }
 
 template <int dim, IVoxNodeType node_type, typename PointType>
-void IVox<dim, node_type, PointType>::AddPoints(const PointVector& points_to_add) {
+void IVox<dim, node_type, PointType>::AddPoints(const PointVector& points_to_add,std::vector<std::pair<KeyType,uint32_t>>* evicted) {
     for(size_t i = 0; i<points_to_add.size(); i++) {
         auto key = Pos2Grid(Eigen::Matrix<float, dim, 1>(points_to_add[i].x, points_to_add[i].y, points_to_add[i].z));
         auto iter = grids_map_.find(key);
@@ -290,6 +294,7 @@ void IVox<dim, node_type, PointType>::AddPoints(const PointVector& points_to_add
             grids_cache_.front().second.InsertPoint(points_to_add[i], next_pid_++);
 
             if (grids_map_.size() >= options_.capacity_) {
+                if(evicted)evicted->emplace_back(grids_cache_.back().first,grids_cache_.back().second.Size());
                 grids_map_.erase(grids_cache_.back().first);
                 grids_cache_.pop_back();
             }

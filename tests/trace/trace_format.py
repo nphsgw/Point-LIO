@@ -5,6 +5,7 @@ No external packages; xxHash64 seed is always zero.
 """
 import argparse
 import io
+import math
 import struct
 import sys
 
@@ -109,7 +110,7 @@ def read_header(stream):
     return h
 
 def decode_payload(stage,kind,payload,input_n=None):
-    """Decode the four implemented stages; reject surplus and missing fields."""
+    """Decode S1a through S3c; reject surplus and missing fields."""
     f=io.BytesIO(payload);r=Canonical(f);d={}
     def u():return r.unpack('I')[0]
     if stage==1:
@@ -164,77 +165,170 @@ def decode_payload(stage,kind,payload,input_n=None):
             groups.append(j+1)
             if d['times']!=groups:raise ValueError('S2b time_seq differs from curvature groups')
         else:raise ValueError('S2b kind')
+    elif stage==5:
+        if kind==1:
+            d['first']=r.B();d['N']=r.unpack('i')[0];d['mean_acc']=r.V3();d['mean_gyr']=r.V3();d['m']=u()
+            if d['m']>(len(payload)-f.tell())//4:raise ValueError('S3a IMU count/length')
+            d['recs']=[u() for _ in range(d['m'])]
+            if NONE in d['recs']:raise ValueError('S3a rec is NONE')
+        elif kind==2:
+            d['mean_acc']=r.V3();d['mean_gyr']=r.V3();d['first']=r.B();d['N']=r.unpack('i')[0];d['need_init']=r.B()
+        else:raise ValueError('S3a kind')
+    elif stage==6:
+        if kind==1:
+            d['mean_acc']=r.V3();d['gravity_norm']=r.unpack('d')[0];d['state']=r.STATE();d['cov_hash']=r.H()
+        elif kind==2:
+            d['branch']=r.unpack('B')[0]
+            if d['branch']>2:raise ValueError('S3b branch')
+            d['state']=r.STATE();d['cov']=r.COV();d['state_bad']=r.B();d['cov_bad']=r.B()
+            if d['state_bad']!=any(not math.isfinite(x) for x in d['state']) or d['cov_bad']!=any(not math.isfinite(x) for row in d['cov'] for x in row):
+                raise ValueError('S3b nonfinite flags disagree')
+        else:raise ValueError('S3b kind')
+    elif stage==7:
+        if kind==1:
+            d['state']=r.STATE();d['n']=u()
+            if d['n']>(len(payload)-f.tell()-4)//20:raise ValueError('S3c point count/length')
+            d['points']=[r.PL() for _ in range(d['n'])];d['accumulated']=u()
+        elif kind==2:
+            if input_n is None:raise ValueError('S3c OUT without IN')
+            if input_n>(len(payload)-1)//16:raise ValueError('S3c PW count/length')
+            d['points']=[r.PW() for _ in range(input_n)];d['created']=r.B()
+            if d['created']:
+                d['first_pid']=u();d['inserted']=u();n=u()
+                if n>(len(payload)-f.tell()-8)//16:raise ValueError('S3c eviction count/length')
+                d['evicted']=[r.CELL() for _ in range(n)];d['hash']=r.H()
+        else:raise ValueError('S3c kind')
     else:raise ValueError('decoder not implemented')
     if f.read(1):raise ValueError('surplus stage payload')
     return d
 
 def check(stream, *, hash_payloads=False):
-    """Validate framing in bounded chunks, or read and hash one full payload at a time.
+    """Stream the framing and implemented stages; retain only the current pair."""
+    header=read_header(stream);count=0;previous=-1;next_rec=0
+    last_frame=-1;pending_lidar=None;pending_pair=None
+    accepted_lidar=[];lidar_cursor=0
+    total_added=0;continuity=struct.pack('<Bi6d',1,1,*([0]*6))
+    need_init=True
+    attitude_seen=False;map_created=False;map_points=0;divergence_s3b=0;divergence_later=False
+    frame_open=False
+    closed=True;phase=0;voxel_done=False
+    a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
-    hash_payloads is a measurement hook for step 2 (not exposed by the CLI). It does not assert any
-    stage-specific payload/hash relationship (those readers come later).
-    """
-    header=read_header(stream); count=0; previous=-1
-    last_frame=-1;pending_lidar=None;pending_voxel=None;voxel_done=False;next_rec=0
+    def finish_frame():
+        if last_frame<0 or closed:return
+        if a_expected!=a_done:raise ValueError('frame missing S3a')
+        if not voxel_done:raise ValueError('frame missing S2b / order')
+        if b_expected!=b_done:raise ValueError('frame missing S3b')
+        if c_expected!=c_done:raise ValueError('frame missing S3c')
+
     while True:
         b=stream.read(18)
-        if not b: raise ValueError('missing terminal record')
-        if len(b)!=18: raise ValueError('truncated record header')
+        if not b:raise ValueError('missing terminal record')
+        if len(b)!=18:raise ValueError('truncated record header')
         stage,kind,call,frame,grp,length=struct.unpack('<BBIIII',b)
-        if call<=previous: raise ValueError('call is not increasing')
-        if header['mode']==0 and call!=previous+1:
-            raise ValueError('full trace call is not contiguous from zero')
+        if call<=previous:raise ValueError('call is not increasing')
+        if header['mode']==0 and call!=previous+1:raise ValueError('full trace call is not contiguous from zero')
         previous=call
         if stage==255:
-            if kind!=3 or frame!=NONE or grp!=NONE or length!=5: raise ValueError('invalid terminal framing')
+            if kind!=3 or frame!=NONE or grp!=NONE or length!=5:raise ValueError('invalid terminal framing')
             reason,total=struct.unpack('<BI',exact(stream,5))
-            if reason>2 or (call==NONE and reason!=2): raise ValueError('invalid terminal reason/call')
-            if total!=count: raise ValueError('terminal record count mismatch')
+            if reason>2 or (call==NONE and reason!=2):raise ValueError('invalid terminal reason/call')
+            if total!=count:raise ValueError('terminal record count mismatch')
             if reason==0:
                 if pending_lidar is not None:raise ValueError('S2a missing S1a before normal terminal')
-                if pending_voxel is not None:raise ValueError('S2b IN missing OUT before normal terminal')
-                if header['mode']==0 and last_frame>=0 and not voxel_done:raise ValueError('frame missing S2b')
-            if stream.read(1): raise ValueError('bytes after terminal record')
-            return header, count, reason
-        if pending_lidar is not None and stage!=1:raise ValueError('S2a must be immediately followed by S1a')
-        if pending_voxel is not None and (stage!=4 or kind!=2 or frame!=pending_voxel[0]):raise ValueError('S2b IN must be immediately followed by OUT')
-        if stage not in range(1,16) or kind not in (1,2,3) or call==NONE:
-            raise ValueError('invalid record framing')
+                if pending_pair is not None:raise ValueError('IN missing OUT before normal terminal')
+                if header['mode']==0:finish_frame()
+            if stream.read(1):raise ValueError('bytes after terminal record')
+            return header,count,reason
+        if stage not in range(1,16) or kind not in (1,2,3) or call==NONE:raise ValueError('invalid record framing')
         if header['mode']==1:
-            if stage not in (6,9,10,11,12,13) or kind!=2 or length!=2:
-                raise ValueError('invalid divergence stage/kind/length')
+            if stage not in (6,9,10,11,12,13) or kind!=2 or length!=2:raise ValueError('invalid divergence stage/kind/length')
             r=Canonical(io.BytesIO(exact(stream,length)));r.B();r.B()
-        elif stage<=4:
-            payload=exact(stream,length)
-            d=decode_payload(stage,kind,payload,pending_voxel[1] if pending_voxel else None)
-            if grp!=NONE or (stage in (1,3) and frame!=NONE):raise ValueError('stage identifiers')
-            if stage==2:
-                if last_frame>=0 and not voxel_done:raise ValueError('previous frame missing S2b')
-                if frame!=last_frame+1:raise ValueError('S1b frame sequence')
-                if d['first']!=(frame==0):raise ValueError('S1b first-frame flag')
-                last_frame=frame
-                voxel_done=False
-            elif stage==4:
-                if frame!=last_frame or frame==NONE:raise ValueError('S2b frame')
-                if kind==1:
-                    if voxel_done:raise ValueError('duplicate S2b pair')
-                    pending_voxel=(frame,d['n'])
-                else:pending_voxel=None;voxel_done=True
-            elif stage==3:pending_lidar=(d['rec'],d['n'])
-            elif stage==1:
-                if d['rec']!=next_rec:raise ValueError('S1a rec is not contiguous from zero')
-                next_rec+=1
-                if d['type']==1 and d['result'] in (0,2):
-                    if pending_lidar is None or pending_lidar[0]!=d['rec'] or d['result']!=(2 if pending_lidar[1]==0 else 0):
-                        raise ValueError('S1a/S2a rec/result pairing')
-                elif pending_lidar is not None:raise ValueError('S1a/S2a pairing')
-                pending_lidar=None
-            if hash_payloads:xxhash64(payload)
-        elif hash_payloads:
-            xxhash64(exact(stream,length))
+            if stage==6:
+                if grp!=NONE or frame==NONE:raise ValueError('S3b divergence identifiers')
+                if divergence_later:raise ValueError('S3b divergence order')
+                divergence_s3b+=1
+                if divergence_s3b>1:raise ValueError('duplicate S3b OUT')
+            else:divergence_later=True
         else:
-            while length:
-                chunk=exact(stream,min(length,1024*1024)); length-=len(chunk)
+            if pending_lidar is not None and stage!=1:raise ValueError('S2a must be immediately followed by S1a')
+            if pending_pair is not None and (stage!=pending_pair[0] or kind!=2 or frame!=last_frame):
+                raise ValueError('IN must be immediately followed by same-frame OUT')
+            if stage in (1,2,3) or stage>=8:
+                finish_frame()
+                if stage>=8 and frame_open and (not map_created or c_done):
+                    raise ValueError('initialization frame cannot enter stage >=8')
+                if stage in (1,2,3):frame_open=False
+                closed=True
+            if stage<=7:
+                payload=exact(stream,length)
+                d=decode_payload(stage,kind,payload,pending_pair[1] if pending_pair else None)
+                if grp!=NONE or (stage in (1,3) and frame!=NONE):raise ValueError('stage identifiers')
+                if stage not in (1,2,3) and (frame!=last_frame or frame==NONE or closed):raise ValueError('stage frame / order')
+                if stage==1:
+                    if d['rec']!=next_rec:raise ValueError('S1a rec is not contiguous from zero')
+                    next_rec+=1
+                    if d['type']==1 and d['result'] in (0,2):
+                        if pending_lidar is None or pending_lidar[0]!=d['rec'] or d['result']!=(2 if pending_lidar[1]==0 else 0):
+                            raise ValueError('S1a/S2a rec/result pairing')
+                    elif pending_lidar is not None:raise ValueError('S1a/S2a pairing')
+                    if d['type']==1 and d['result']==0:accepted_lidar.append(d['rec'])
+                    pending_lidar=None
+                elif stage==3:pending_lidar=(d['rec'],d['n'])
+                elif stage==2:
+                    if frame!=last_frame+1:raise ValueError('S1b frame sequence')
+                    if d['first']!=(frame==0):raise ValueError('S1b first-frame flag')
+                    if d['need_init']!=need_init:raise ValueError('S1b need_init transition')
+                    if next_rec==0 or d['trigger_rec']!=next_rec-1:raise ValueError('S1b trigger_rec differs from last S1a')
+                    if lidar_cursor>=len(accepted_lidar) or d['lidar_rec']!=accepted_lidar[lidar_cursor]:
+                        raise ValueError('S1b lidar_rec is not the accepted LiDAR prefix')
+                    lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
+                    frame_open=True
+                    total_added+=d['added'];a_expected=d['need_init'] and total_added>0;a_done=False
+                    b_expected=b_done=c_done=False
+                    c_expected=attitude_seen and not d['need_init'] and not map_created
+                elif stage==5:
+                    if kind==1:
+                        if phase!=0 or not a_expected or a_done:raise ValueError('S3a presence / order')
+                        if payload[:53]!=continuity:raise ValueError('S3a continuity')
+                        if d['m']!=total_added:raise ValueError('S3a cumulative IMU count')
+                        pending_pair=(stage,None)
+                    else:
+                        if pending_pair is None:raise ValueError('S3a OUT without IN')
+                        pending_pair=None;a_done=True;phase=1
+                        need_init=d['need_init']
+                        continuity=payload[48:53]+payload[:48];b_expected=not d['need_init']
+                elif stage==4:
+                    if kind==1:
+                        if phase not in (0,1) or voxel_done:raise ValueError('duplicate S2b pair / order')
+                        if a_expected!=a_done:raise ValueError('S3a missing before S2b')
+                        pending_pair=(stage,d['n'])
+                    else:
+                        if pending_pair is None:raise ValueError('S2b OUT without IN')
+                        pending_pair=None;voxel_done=True;phase=2
+                elif stage==6:
+                    if kind==1:
+                        if phase!=2 or not b_expected or b_done or attitude_seen:raise ValueError('S3b presence / order')
+                        pending_pair=(stage,None)
+                    else:
+                        if pending_pair is None:raise ValueError('S3b OUT without IN')
+                        pending_pair=None;b_done=True;attitude_seen=True;phase=3;c_expected=not map_created
+                elif stage==7:
+                    if kind==1:
+                        if phase not in (2,3) or not c_expected or c_done or b_expected!=b_done:raise ValueError('S3c presence / order')
+                        if d['accumulated']!=map_points:raise ValueError('S3c accumulated point count')
+                        pending_pair=(stage,d['n']);map_points+=d['n']
+                    else:
+                        if pending_pair is None:raise ValueError('S3c OUT without IN')
+                        pending_pair=None;c_done=True;phase=4
+                        if d['created']:
+                            if map_created or d['first_pid']!=0 or d['inserted']!=map_points:raise ValueError('S3c insertion count / first pid')
+                            map_created=True
+                if hash_payloads:xxhash64(payload)
+            elif hash_payloads:xxhash64(exact(stream,length))
+            else:
+                while length:
+                    chunk=exact(stream,min(length,1024*1024));length-=len(chunk)
         count+=1
 
 if __name__=='__main__':

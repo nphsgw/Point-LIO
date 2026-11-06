@@ -54,6 +54,8 @@ class IVoxNode {
 
     inline std::size_t Size() const;
 
+    const std::vector<uint32_t>& pids() const { return pids_; }
+
     inline PointT GetPoint(const std::size_t idx) const;
 
     // BL-012: 距離が max_range 未満の点のうち、(距離, pid) の小さい K + 1 点を dis_points に足す。

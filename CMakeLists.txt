@@ -122,7 +122,7 @@ endif()
 # 数学と状態の表現の L1 テスト(tests/math)。googletest はイメージの libgtest-dev
 find_package(GTest QUIET)
 if(GTEST_FOUND)
-  add_executable(trace_tests tests/trace/trace_tests.cpp src/trace.cpp)
+  add_executable(trace_tests tests/trace/trace_tests.cpp src/trace.cpp src/IMU_Processing.cpp)
   target_link_libraries(trace_tests ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} GTest::GTest GTest::Main)
   target_include_directories(trace_tests PRIVATE src ${PYTHON_INCLUDE_DIRS})
   add_executable(math_tests tests/math/math_tests.cpp ${POINTLIO_CORE_SOURCES})

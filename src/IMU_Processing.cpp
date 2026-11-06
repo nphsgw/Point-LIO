@@ -1,4 +1,5 @@
 #include "IMU_Processing.h"
+#include "trace.h"
 
 const bool time_list(PointType &x, PointType &y) {return (x.curvature < y.curvature);};
 
@@ -37,7 +38,7 @@ void ImuProcess::Reset()
   time_last_scan = 0.0;
 }
 
-void ImuProcess::Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot)
+void ImuProcess::Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot, uint8_t* branch)
 {
   /** 1. initializing the gravity, gyro bias, acc and gyro covariance
    ** 2. normalize the acceleration measurenments to unit gravity **/
@@ -53,10 +54,12 @@ void ImuProcess::Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot)
   {
     if (align_cos > 1e-6)
     {
+      if(branch)*branch=0;
       rot = Eye3d;
     }
     else
     {
+      if(branch)*branch=1;
       // BL-009: 逆向きのときは、重力に垂直な軸 a まわりの 180° 回転 2·a·aᵀ − I にする(-I は鏡映で回転ではない)
       int i;
       gravity_.cwiseAbs().minCoeff(&i);
@@ -66,6 +69,7 @@ void ImuProcess::Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot)
   }
   else
   {
+    if(branch)*branch=2;
     V3D align_angle = hat_grav * tmp_gravity / (hat_grav * tmp_gravity).norm() * acos(align_cos); 
     rot = Exp(align_angle(0), align_angle(1), align_angle(2));
   }
@@ -114,6 +118,11 @@ void ImuProcess::Process(const MeasureGroup &meas, PointCloudXYZI::Ptr cur_pcl_u
       
       {
         /// The very first lidar frame
+        if(g_trace) {
+          const bool full=g_trace->full();
+          g_trace->record(5,1,g_trace->last_frame(),trace::NONE,
+              full?trace::payload_s3a_in(b_first_frame_,init_iter_num,mean_acc,mean_gyr,meas):trace::Bytes{},full);
+        }
         IMU_init(meas, init_iter_num);
 
         imu_need_init_ = true;
@@ -125,6 +134,11 @@ void ImuProcess::Process(const MeasureGroup &meas, PointCloudXYZI::Ptr cur_pcl_u
           *cur_pcl_un_ = *(meas.lidar);
         }
         // *cur_pcl_un_ = *(meas.lidar);
+        if(g_trace) {
+          const bool full=g_trace->full();
+          g_trace->record(5,2,g_trace->last_frame(),trace::NONE,
+              full?trace::payload_s3a_out(mean_acc,mean_gyr,b_first_frame_,init_iter_num,imu_need_init_):trace::Bytes{},full);
+        }
       }
       return;
     }

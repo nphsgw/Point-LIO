@@ -34,9 +34,9 @@ void first_frame_init();
 // S2b: フレームの前処理
 void downsample_frame(std::vector<uint32_t>* assignment=nullptr);
 // S3b: 初期姿勢
-void init_attitude();
+void init_attitude(uint8_t* branch=nullptr);
 // S3c: 初期地図
-void init_map_frame(MappingOutput &out);
+void init_map_frame(MappingOutput &out,std::vector<std::pair<Eigen::Vector3i,uint32_t>>* evicted=nullptr);
 // S0 の前半: 最初の組の準備(is_first_frame の処理)。呼ぶ前に呼び出し側が time_current を計算する
 void group_begin(bool &imu_upda_cov);
 // S0 の後半: IMU の待ち行列の送り。呼び出し側が imu_en && !imu_deque.empty() のときだけ呼ぶ
