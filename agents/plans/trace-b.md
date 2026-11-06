@@ -179,7 +179,7 @@ B(C++)の `pointlio_offline` に、仕様のトレース(`trace.bin`。完全と
 - [x] 手順1 段階のくくり出しと、`Q_output`・`P_init_output` を取り出す関数(3.5)。記録はまだ入れない(`0c36973`。下の「手順1の実施記録」)
 - [x] 手順2 土台(`a4196d5`。下の「手順2の実施記録」): xxHash64(C++ と Python)、書き手(先頭、レコード、終わりのレコード、識別子、終了コード、間引かない引数)、正規の並び、形式の検証器(先頭と終わりのレコード)、`--trace` の引数、`run_trace.sh`(任意の PLIN を含む)、合成の PLIN の切り出し(長さは仮に決める)、`trace_preprocess_dump`、CMake。先頭と終わりのレコードだけを書く。読みの速さを測る(要確認1)
 - [x] 手順3 S1a・S1b・S2a・S2b(`29f9744`。下の「手順3の実施記録」)
-- [ ] 手順4 S3a・S3b・S3c と地図の要約
+- [x] 手順4 S3a・S3b・S3c と地図の要約(`53f4529`。下の「手順4の実施記録」)
 - [ ] 手順5 S0・S4i・S5・S6・S4g と、発散の検査の記録
 - [ ] 手順6 S7(失敗の分類と間引きを含む)
 - [ ] 手順7 S9・S8。合成の PLIN が S8 まで通ることを確かめ、長さを確定する
@@ -359,3 +359,68 @@ Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。�
   - S1b の `imu_last`・`imu_next`・待ち行列、足した IMU、`G_m_s2`・`gravity` には独立の照合がない。手順10の再実行で確かめる(軽微3)。
   - 点の作り直しが PCL と Eigen の丸めと同じになることは、コードを読んだ推論と両 bag の一致による。
   - ROS の経路の T8(手順17で走らせる)。
+
+## 手順4の実施記録(2026-11-06)
+
+Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。実装は `53f4529`。完全な記録に S3a・S3b・S3c と地図の要約を書く。発散の検査の記録に書くのは S3b の OUT の2バイトだけで、ほかは `call` だけを進める。
+
+- 決めたこと(仕様とプランにない細部。指示書で Claude Code が決め、人に示した):
+  - `Set_init` と `init_attitude` は分岐の出力先 `uint8_t*`、`AddPoints` と `init_map_frame` は退避の出力先を受ける(既定は null)。退避の出力先は完全な記録のときだけ渡す。
+  - 地図の要約は、`IVox` の LRU の順にたどる関数と `IVoxNode` の `pids()` を使い、`trace.h` のテンプレート関数でハッシュを計算する。呼ぶのは完全な記録で地図を作ったときだけ。
+  - `check_pid_insertion` は `init_map_frame` の中の `AddPoints` の直前に置く。止まると S3c の IN の後に理由 2 の終わりのレコードが来る。
+  - 形式の検証器は、S1b → S3a の対(0か1回)→ S2b の対 → S3b の対(0か1回)→ S3c の対(0か1回)の順と、段階の有無、S1b の `need_init` と直前の S3a の結果の一致、`trigger_rec`・`lidar_rec` と S1a の列の照合を課す。開いたフレームの段階 8 以降は、地図がないときと S3c があるフレームで落とす。
+  - `check_trace_sources.py` の引数の最後に正準設定の YAML を足す(`init_map_size`、格子の大きさ、外部パラメータ、`extrinsic_est_en` を読む)。S3a の平均は PLIN の値から Python の f64 で作り直してビットで比べ、地図の要約は記録の点から作り直す。S3b の入口の状態は既定値・設定の値とビットで比べる。
+  - S3b の `rot`・`acc` の数値と S3c の世界座標の点は、許容誤差を持ち込まないためこの手順では照合せず、手順11の再実行でビット一致を確かめる。
+  - `trace_tests` のソースに `src/IMU_Processing.cpp` を足した(`Set_init` を単体テストから呼ぶため)。ほかの対象とフラグは変えていない。
+- 検証(Claude Code が実行。イメージ ID は手順0と同じ)。差し戻し2回目は Python の検証器・照合器とテストだけを直したので、本体の検証は差し戻し1回目の後の版で走らせた。`src/`・`include/`・`CMakeLists.txt`・`trace_tests.cpp` が最終版と同じことは、差分のハッシュで確かめた。
+  - 最終版で実行:
+    - Red: 実装のファイルだけを退避すると、`run_trace_tests.sh` が終了1(`trace_tests.cpp` のビルドで `payload_s3a_in` が未宣言、`Set_init` の引数が合わないなど)。Python を単独で走らせても落ちた(51件中、失敗65・エラー8。`subTest` を含む)。
+    - 単体・結合: `run_trace_tests.sh` が終了0(C++ 17件、固定ファイルつきの Python 57件がスキップなしで通過)。`test_trace_format.py` を単独で走らせると51件が通過。`init_map_size` を 20000 にした設定の写しで S3c が2回になる実行も含む。
+    - 検証器と外部の出所との照合: 差し戻し1回目の後の版の両 bag の記録にかけて、すべて終了0。件数は下の表。
+    - `check_docs.py` は指摘0件。
+  - 差し戻し1回目の後の版で実行:
+    - 完了条件1: 両 bag で、トレースが無効・完全・発散の検査の3通りとも、5つの出力ファイルが手順0の基準とビット一致し、`image_id` も同じ。
+    - 記録の決定性: 両 bag の発散の検査と、合成の PLIN(N=15)の完全な記録が、どれも2回の実行でバイト一致。
+    - `run_cpp_tests.sh`(T5・T6・T13)、`run_math_tests.sh`、`run_math_golden.sh check` は終了0。全体のビルドの警告は `strncpy` の2件で、手順0の基準の `build.log` と同じ件数。
+  - 記録の量: 完全な記録は avia が 264,278,706 バイト、ouster が 1,311,928,700 バイト(手順3からの増加は1 MB 未満)。S3a は avia 6件・ouster 10件、S3b は2件、S3c は2件で、S3c の大きさは avia 518,549 バイト、ouster 347,225 バイト。発散の検査の記録は 343 バイト。
+
+  | 照合 | avia | ouster |
+  | --- | --- | --- |
+  | S1a | 10,444 | 21,893 |
+  | 受理した IMU の時刻と値 | 9,953 | 19,902 |
+  | S2a | 491 | 1,991 |
+  | S1b、S2b の入口 | 490 | 1,991 |
+  | S2b の点の数(`cloud_frames.txt`) | 487 | 1,985 |
+  | S2b の点の作り直し(フレーム) | 488 | 1,986 |
+  | S3a(IMU の `rec` と、平均の計算し直しのビット一致) | 3 | 5 |
+  | S3b(入口の値、変わらない項目、共分散のハッシュ、分岐と `rot`) | 1 | 1 |
+  | S3c(入口と地図を作ったかの判定) | 1 | 1 |
+  | 地図の挿入、退避の列、要約のハッシュ | 1 | 1 |
+
+- レビュー(R3 は文脈を持たない subagent。3回):
+  - 1回目: 必須0件、推奨6件、軽微7件。直したのは、S1b の `need_init` の遷移、順序のテストが別の規則で落ちても通ること、S3b の変わらない項目の負例、S3c が2フレームにまたがる場合、`state_nonfinite` の全成分のテスト、`MAX_INI_COUNT` の境界、S3a の不規則な値、格子の f32、負例の不足、S3b の入口の `gravity`、例外の型と何も守っていないアサーション。直さなかったのは、推奨6(下の未検証)と軽微6(先頭の `config_sha256` と YAML の照合。本物の照合は実行の手順の側で行い、テストは偽の SHA を渡している)。
+  - 2回目: 必須0件、推奨1件、軽微4件。すべて直した。組の段階が初期化中と S3c のフレームに来ても通ること、S1b の足した IMU の連続、S3b の入口の既定値、発散の検査の S3b の識別子と順、`S3a rec is NONE` のテスト。
+  - 3回目: 必須0件、推奨1件、軽微2件。差し戻しが上限なので、コードは直していない。人がこの扱いを承認した(2026-11-06)。下の「手順5に引き継ぐこと」に書いた。
+  - 差し戻しは上限の2回。Codex は実装の前に質問で1回止まり(新しい規則で不正になる既存の正例を更新してよいか)、手順3と同じ条件で Claude Code が許した。差し戻しには数えていない。
+  - 2回目の R3 は利用上限で途中で止まり、同じ subagent を再開した。
+  - 書き換えた既存のテスト(`testing.md` の例外。どれも新しい規則で元の入力が不正になるため。人に示してコミットの承認を得た):
+    - `Writer.EndsAndSkippedCalls`・`test_full_calls_start_at_zero_and_are_contiguous`: 読み手のない段階の例を 5・6 から 8・9 に変えた。
+    - `Stages.PayloadFixture`・`test_stage_fixture`: S3a の対と次の受理した LiDAR を足し、Python の独立の期待値を更新した。
+    - `test_frame_pairs_and_value_ranges` と `ReviewFormatTests` の共通の関数(`test_exactly_one_voxel_pair_per_frame`、`test_voxel_counts_and_coverage`、`test_sync_flags_and_queue_identifiers`、`test_time_groups_and_sorted_curvature`、`test_sync_record_identifiers_and_initialization`、`test_abnormal_terminal_allows_interrupted_stage`): 受信の前提と `need_init` を補い、終わりのレコードの件数と `call` を合わせた。
+    - `SourceTests` の共通の入力(`test_independent_sources_and_single_corruptions`、`test_two_frames_inlet_trigger_and_independent_end` など): 初期化の前置き、YAML、`extrinsic_est_en=false` を足し、`rec`・`frame` を動かした。
+    - `test_valid`: 発散の検査の例の `frame` を 0 にした。
+    - `test_successful_cli_runs`: 記録の件数の検査を、発散の検査で1件、完全な記録で段階ごとの件数に強めた。
+    - `test_cpp_fixture`・`test_all_cpp_trace_files`: `valid-divergence.bin` は `grp=4` で新しい規則では不正になるので、拒否の例として検査し、`grp` を直した写しを正例にした(この回は `trace_tests.cpp` を変えない条件だったため。下の引き継ぎで正す)。
+- 手順5に引き継ぐこと:
+  - 発散の検査の記録に S3b の OUT がない記録を落とす(R3 の3回目の推奨1。段階 9 以降だけの記録が今は通る)。
+  - S1b の `gravity` と `G_m_s2` を YAML と照合する(軽微2)。
+  - `trace_tests.cpp` の `skipped.record(6,2,3,4,...)` の `grp` を `NONE` にし、`valid-divergence.bin` の Python 側の書き換えをやめる(軽微3)。
+  - フレームの外の段階 8 以降を落とす。今のテストが読み手のない段階の例に使っているので、段階 8 以降の読み手を足すときに直す。
+- 未検証・既知の事項:
+  - `check_pid_insertion` の呼び出し位置の結合の確認(手順9の契約テストで行う。`pointlio_offline` に `next_pid` を設定する口を足さないため。R3 の1回目の推奨6)。
+  - `process_measures` を通した退避の経路。実データでは退避が起きない。退避そのものは容量 2・3 の単体テストで確かめた。手順16の注入で確かめる。
+  - S3b の分岐 1 は単体テストだけで、両 bag は分岐 2 を通るかを記録の値としては集計していない。`rot`・`acc` の数値と S3c の世界座標の点は手順11で確かめる。
+  - 自動テストの合成の入力は avia だけ。ouster の経路は、両 bag を手で走らせた検証だけで確かめている。
+  - 先頭の `config_sha256` と YAML の照合はしていない。
+  - ROS の経路の T8(手順17で走らせる)。
+- 台帳への起票候補(人の判断待ち。台帳には書いていない): `include/ivox/ivox3d.h` の点1つ用の `GetClosestPoint` が `NNPoint` を呼ぶが、既定の `IVoxNode` にはその宣言がない(`include/ivox/ivox3d_node.hpp` では `IVoxNodePhc` だけ)。実体化するとコンパイルできない候補。Codex の報告で、読んだだけの判断で再現はしていない。
