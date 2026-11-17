@@ -485,6 +485,21 @@ void init_map_frame(MappingOutput &out,std::vector<std::pair<Eigen::Vector3i,uin
                 }
 }
 
+// Queue snapshots belong to S0 and S4g, including the conditional S0 send.
+static void trace_queue(trace::Bytes& b) {
+    b.u32(trace::rec_from_seq(imu_last.header.seq));b.u32(trace::rec_from_seq(imu_next.header.seq));
+    b.u32(imu_deque.empty()?trace::NONE:trace::rec_from_seq(imu_deque.front()->header.seq));
+    b.u32(imu_deque.size());
+}
+static void trace_group_out() {
+    trace::Bytes b;
+    if(g_trace->full()){trace_queue(b);b.f64(time_predict_last_const);b.f64(time_update_last);}
+    g_trace->record(8,2,g_trace->last_frame(),k,b,g_trace->full());
+}
+static trace::Bytes trace_prediction_in() {
+    trace::Bytes b;b.H(trace::hash_state(kf_output.x_));b.H(trace::hash_cov(kf_output.get_P()));return b;
+}
+
 void group_begin(bool &imu_upda_cov)
 {
                     if (is_first_frame)
@@ -532,8 +547,16 @@ void advance_imu_queue()
 void predict_state_to_imu()
 {
                             double dt = imu_next.header.stamp.toSec() - time_predict_last_const;
+                            if(g_trace) {
+                                trace::Bytes b;
+                                if(g_trace->full()) {b=trace_prediction_in();b.f64(time_predict_last_const);
+                                    b.u32(trace::rec_from_seq(imu_next.header.seq));b.f64(imu_next.header.stamp.toSec());}
+                                g_trace->record(9,1,g_trace->last_frame(),k,b,g_trace->full());
+                            }
                             kf_output.predict(dt, Q_output, input_in, true, false);
                             time_predict_last_const = imu_next.header.stamp.toSec(); // big problem
+                            if(g_trace) g_trace->record(9,2,g_trace->last_frame(),k,
+                                trace::payload_prediction_out(dt,time_predict_last_const,kf_output.x_,kf_output.get_P(),g_trace->full(),false));
 }
 
 bool predict_cov_to_imu()
@@ -542,12 +565,20 @@ bool predict_cov_to_imu()
 
                                 if (dt_cov > 0.0)
                                 {
+                                    if(g_trace) {
+                                        trace::Bytes b;
+                                        if(g_trace->full()){b=trace_prediction_in();b.COV(kf_output.get_P());
+                                            b.u32(trace::rec_from_seq(imu_next.header.seq));b.f64(imu_next.header.stamp.toSec());b.f64(time_update_last);}
+                                        g_trace->record(10,1,g_trace->last_frame(),k,b,g_trace->full());
+                                    }
                                     time_update_last = imu_next.header.stamp.toSec();
                                     double propag_imu_start = omp_get_wtime();
 
                                     kf_output.predict(dt_cov, Q_output, input_in, false, true);
 
                                     propag_time += omp_get_wtime() - propag_imu_start;
+                                    if(g_trace) g_trace->record(10,2,g_trace->last_frame(),k,
+                                        trace::payload_prediction_out(dt_cov,time_update_last,kf_output.x_,kf_output.get_P(),g_trace->full(),true));
                                     return true;
                                 }
                                 return false;
@@ -555,6 +586,11 @@ bool predict_cov_to_imu()
 
 void predict_state_to_group()
 {
+                    if(g_trace) {
+                        trace::Bytes b;
+                        if(g_trace->full()){b=trace_prediction_in();b.f64(time_predict_last_const);b.f64(time_current);trace_queue(b);}
+                        g_trace->record(12,1,g_trace->last_frame(),k,b,g_trace->full());
+                    }
                     double dt = time_current - time_predict_last_const;
                     double propag_state_start = omp_get_wtime();
                     if(!prop_at_freq_of_imu)
@@ -569,6 +605,8 @@ void predict_state_to_group()
                     kf_output.predict(dt, Q_output, input_in, true, false);
                     propag_time += omp_get_wtime() - propag_state_start;
                     time_predict_last_const = time_current;
+                    if(g_trace) g_trace->record(12,2,g_trace->last_frame(),k,
+                        trace::payload_prediction_out(dt,time_predict_last_const,kf_output.x_,kf_output.get_P(),g_trace->full(),false));
 }
 
 void transform_group_points()
@@ -746,10 +784,18 @@ void process_measures(MappingOutput &out)
 
                     time_current = point_body.curvature / 1000.0 + pcl_beg_time;
 
+                    if(g_trace) {
+                        g_trace->check_identifier(k);
+                        trace::Bytes b;
+                        if(g_trace->full()){b.B(is_first_frame);b.u32(idx);b.u32(k);b.f64(time_current);
+                            b.f64(time_predict_last_const);b.f64(time_update_last);trace_queue(b);}
+                        g_trace->record(8,1,g_trace->last_frame(),k,b,g_trace->full());
+                    }
                     group_begin(imu_upda_cov);
                     if(imu_en && !imu_deque.empty())
                     {
                         advance_imu_queue();
+                        if(g_trace) trace_group_out();
                         bool imu_comes = time_current > imu_next.header.stamp.toSec();
                         while (imu_comes) 
                         {
@@ -764,7 +810,18 @@ void process_measures(MappingOutput &out)
                                 if (predict_cov_to_imu())
                                 {
                                     double solve_imu_start = omp_get_wtime();
-                                    kf_output.update_iterated_dyn_share_IMU();
+                                    if(g_trace) {
+                                        trace::Bytes b;
+                                        if(g_trace->full()){b=trace_prediction_in();b.V3(angvel_avr);b.V3(acc_avr);}
+                                        g_trace->record(11,1,g_trace->last_frame(),k,b,g_trace->full());
+                                        bool saturation[6];Eigen::Matrix<double,6,1> z;
+                                        kf_output.update_iterated_dyn_share_IMU(g_trace->full()?saturation:nullptr,g_trace->full()?&z:nullptr);
+                                        // IN payload must not be reused for OUT.
+                                        trace::Bytes result;
+                                        if(g_trace->full()){for(bool value:saturation)result.B(value);for(int j=0;j<6;++j)result.f64(z[j]);}
+                                        trace::append_state_cov(result,kf_output.x_,kf_output.get_P(),g_trace->full(),true);
+                                        g_trace->record(11,2,g_trace->last_frame(),k,result);
+                                    } else kf_output.update_iterated_dyn_share_IMU();
                                     solve_time += omp_get_wtime() - solve_imu_start;
                                 }
                             }
@@ -775,6 +832,7 @@ void process_measures(MappingOutput &out)
                             imu_comes = time_current > imu_next.header.stamp.toSec();
                         }
                     }
+                    else if(g_trace) trace_group_out();
                     if (flg_reset)
                     {
                         break;

@@ -74,6 +74,17 @@ template<class M> Bytes payload_s3b_out(uint8_t branch,const state_output& s,con
     if(full) {b.u8(branch);b.STATE(s);b.COV(cov);}
     b.B(state_nonfinite(s));b.B(cov_bad);return b;
 }
+// Shared prediction/update tails. Full records serialize canonical values;
+// divergence records retain only the two nonfinite flags.
+template<class M> void append_state_cov(Bytes& b,const state_output& s,const M& cov,bool full,bool covariance) {
+    if(full) {b.STATE(s);b.H(hash_state(s));b.H(hash_cov(cov));if(covariance)b.COV(cov);}
+    bool bad=false;
+    for(int r=0;r<30;++r) for(int c=0;c<30;++c) if(!std::isfinite(cov(r,c)))bad=true;
+    b.B(state_nonfinite(s));b.B(bad);
+}
+template<class M> Bytes payload_prediction_out(double dt,double last,const state_output& s,const M& cov,bool full,bool covariance) {
+    Bytes b;if(full){b.f64(dt);b.f64(last);}append_state_cov(b,s,cov,full,covariance);return b;
+}
 using EvictedCells=std::vector<std::pair<Eigen::Vector3i,uint32_t>>;
 Bytes payload_s3c_in(const state_output& s,const PointCloudXYZI& points,uint32_t accumulated);
 Bytes payload_s3c_out(const PointCloudXYZI& points,bool created,uint32_t first_pid,uint32_t inserted,

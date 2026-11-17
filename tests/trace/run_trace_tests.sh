@@ -145,6 +145,16 @@ imu=next(i for i,k in enumerate(records) if k==1 and i>lidar[6])
 m.reverse("/out/synthetic.plin","/out/reverse-imu.plin",imu)
 m.reverse("/out/reverse-imu.plin","/out/reverse-lidar.plin",lidar[8])
 m.blind("/out/reverse-lidar.plin","/out/modified.plin",lidar[10])
+# Duplicate IMU messages after initialization. Equal timestamps must reach
+# S4i but must not allocate S5/S6 calls (dt_cov == 0).
+with open("/out/synthetic.plin","rb") as source,open("/out/repeated-imu.plin","wb") as dest:
+    dest.write(source.read(16));lidars=0
+    while True:
+        h=source.read(24)
+        if not h:break
+        wire=h+source.read(struct.unpack_from("<I",h,20)[0]);dest.write(wire)
+        if h[0]!=1:lidars+=1
+        elif lidars>=6:dest.write(wire)
 PYMUTATE
   mkdir /out/modified-off /out/modified-full
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-off --dump-params /out/modified-off/params.txt > /out/modified-off/run.log 2>&1
@@ -152,6 +162,18 @@ PYMUTATE
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-full "${success[@]}" --trace-no-thin --dump-params /out/modified-full/params.txt > /out/modified-full/run.log 2>&1
   /ws/devel/lib/point_lio/trace_preprocess_dump /out/modified.plin "$config" /out/modified.dump
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/modified-off/$file /out/modified-full/$file; done
+  for name in repeated-off repeated-full repeated-divergence; do
+    mkdir /out/$name
+    success=()
+    if [ "$name" != repeated-off ]; then
+      success=("${args[@]}");success[2]=/out/$name/trace.bin;success+=(--trace-no-thin)
+      if [ "$name" = repeated-divergence ]; then success[1]=divergence; fi
+    fi
+    OMP_NUM_THREADS=1 "$bin" /out/repeated-imu.plin "$config" /out/$name "${success[@]}" > /out/$name/run.log 2>&1
+  done
+  for name in repeated-full repeated-divergence; do
+    for file in traj.tum odom.bin cloud.bin cloud_frames.txt; do cmp /out/repeated-off/$file /out/$name/$file; done
+  done
   # 初期地図が複数フレームにまたがる経路。正準設定そのものは変えない。
   python3 -B - "$config" /out/map20000.yaml <<"PYMAPCONFIG"
 import re,sys
@@ -175,12 +197,12 @@ PYMAPCONFIG
 '
 
 # The standalone suite must assemble exactly the tests that need no C++ output.
-python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 51 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
+python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 62 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
 # Explicitly requested, missing fixture directories/files must fail rather than skip.
 mkdir "$out/empty-fixtures"
 for fixtures in "$out/missing-fixtures" "$out/empty-fixtures"; do
   set +e
-  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 57 > "$out/missing-fixtures.log" 2>&1
+  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 68 > "$out/missing-fixtures.log" 2>&1
   rc=$?
   set -e
   test "$rc" = 1
@@ -246,5 +268,5 @@ with open(sys.argv[1],"rb") as f:
             d=tf.decode_payload(stage,kind,p);key=(d["type"],d["result"]);counts[key]=counts.get(key,0)+1
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
-python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 57
+python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 68
 echo "trace tests: $out"

@@ -110,7 +110,7 @@ def read_header(stream):
     return h
 
 def decode_payload(stage,kind,payload,input_n=None):
-    """Decode S1a through S3c; reject surplus and missing fields."""
+    """Decode S1a through S4g; reject surplus and missing fields."""
     f=io.BytesIO(payload);r=Canonical(f);d={}
     def u():return r.unpack('I')[0]
     if stage==1:
@@ -198,6 +198,43 @@ def decode_payload(stage,kind,payload,input_n=None):
                 if n>(len(payload)-f.tell()-8)//16:raise ValueError('S3c eviction count/length')
                 d['evicted']=[r.CELL() for _ in range(n)];d['hash']=r.H()
         else:raise ValueError('S3c kind')
+    elif stage in range(8,13):
+        if kind not in (1,2):raise ValueError('group stage kind')
+        def queue():
+            d['last'],d['next'],d['front'],d['count']=r.unpack('4I')
+            if (d['count']==0)!=(d['front']==NONE):raise ValueError('group queue front/count')
+        if stage==8:
+            if kind==1:
+                d['first']=r.B();d['idx'],d['k']=r.unpack('ii')
+                d['current'],d['predict_last'],d['update_last']=r.unpack('3d')
+                queue()
+            else:
+                queue();d['predict_last'],d['update_last']=r.unpack('2d')
+        elif kind==1:
+            d['state_hash']=r.H();d['cov_hash']=r.H()
+            if stage in (9,12):
+                d['predict_last']=r.unpack('d')[0]
+                if stage==9:d['imu_rec']=u();d['imu_time']=r.unpack('d')[0]
+                else:d['current']=r.unpack('d')[0];queue()
+            elif stage==10:
+                d['cov']=r.COV();d['imu_rec']=u();d['imu_time'],d['update_last']=r.unpack('2d')
+            else:d['angular']=r.V3();d['acceleration']=r.V3()
+        else:
+            if stage==11:
+                d['saturation']=[r.B() for _ in range(6)];d['z']=list(r.unpack('6d'))
+            else:
+                d['dt']=r.unpack('d')[0]
+                d['update_last' if stage==10 else 'predict_last']=r.unpack('d')[0]
+                if stage==10 and not d['dt']>0:raise ValueError('S5 dt_cov must be positive')
+            state_start=f.tell()
+            d['state']=r.STATE();d['state_hash']=r.H();d['cov_hash']=r.H()
+            if d['state_hash']!=xxhash64(payload[state_start:state_start+336]):raise ValueError('state hash mismatch')
+            if stage in (10,11):
+                cov_start=f.tell();d['cov']=r.COV()
+                if d['cov_hash']!=xxhash64(payload[cov_start:cov_start+7200]):raise ValueError('cov hash mismatch')
+            d['state_bad']=r.B();d['cov_bad']=r.B()
+            if d['state_bad']!=any(not math.isfinite(x) for x in d['state']):raise ValueError('prediction nonfinite state flags disagree')
+            if 'cov' in d and d['cov_bad']!=any(not math.isfinite(x) for row in d['cov'] for x in row):raise ValueError('prediction nonfinite covariance flags disagree')
     else:raise ValueError('decoder not implemented')
     if f.read(1):raise ValueError('surplus stage payload')
     return d
@@ -211,15 +248,26 @@ def check(stream, *, hash_payloads=False):
     need_init=True
     attitude_seen=False;map_created=False;map_points=0;divergence_s3b=0;divergence_later=False
     frame_open=False
+    group=-1;group_phase=None;group_times=[];group_idx=-1;first_group=True
+    cov_update_last=None;cov_due=False
     closed=True;phase=0;voxel_done=False
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
-    def finish_frame():
-        if last_frame<0 or closed:return
+    def group_finished():
+        # Step 5 ends a group at S4g OUT; step 6 will move this to S7 OUT.
+        return group_phase=='done'
+
+    def finish_frame(check_groups=True):
+        if last_frame<0 or not frame_open:return
         if a_expected!=a_done:raise ValueError('frame missing S3a')
         if not voxel_done:raise ValueError('frame missing S2b / order')
         if b_expected!=b_done:raise ValueError('frame missing S3b')
         if c_expected!=c_done:raise ValueError('frame missing S3c')
+        if check_groups:
+            if group_phase is not None and not group_finished():raise ValueError('incomplete group stage order')
+            enters_groups=map_created and not b_done and not c_done and not need_init
+            expected=len(group_times) if enters_groups else 0
+            if group+1!=expected:raise ValueError('frame group count mismatch')
 
     while True:
         b=stream.read(18)
@@ -249,13 +297,22 @@ def check(stream, *, hash_payloads=False):
                 if divergence_later:raise ValueError('S3b divergence order')
                 divergence_s3b+=1
                 if divergence_s3b>1:raise ValueError('duplicate S3b OUT')
-            else:divergence_later=True
+            else:
+                divergence_later=True
+                if divergence_s3b==0:raise ValueError('S3b divergence order: missing S3b before divergence stages')
+                if frame==NONE or grp==NONE:raise ValueError('divergence group identifiers')
         else:
+            # Only full records carry the times needed for this branch test.
+            if pending_pair is None:
+                if group_phase=='imu' and ((stage,kind)==(10,1))!=cov_due:raise ValueError('S5 presence disagrees with dt_cov')
+                if group_phase=='cov' and (stage,kind)!=(11,1):raise ValueError('S6 must immediately follow S5')
             if pending_lidar is not None and stage!=1:raise ValueError('S2a must be immediately followed by S1a')
             if pending_pair is not None and (stage!=pending_pair[0] or kind!=2 or frame!=last_frame):
                 raise ValueError('IN must be immediately followed by same-frame OUT')
             if stage in (1,2,3) or stage>=8:
-                finish_frame()
+                if stage<8:finish_frame()
+                elif group_phase is None:finish_frame(check_groups=False)
+                if stage>=8 and not frame_open:raise ValueError('group stage outside frame')
                 if stage>=8 and frame_open and (not map_created or c_done):
                     raise ValueError('initialization frame cannot enter stage >=8')
                 if stage in (1,2,3):frame_open=False
@@ -283,7 +340,7 @@ def check(stream, *, hash_payloads=False):
                     if lidar_cursor>=len(accepted_lidar) or d['lidar_rec']!=accepted_lidar[lidar_cursor]:
                         raise ValueError('S1b lidar_rec is not the accepted LiDAR prefix')
                     lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
-                    frame_open=True
+                    frame_open=True;group=-1;group_phase=None;group_times=[];group_idx=-1
                     total_added+=d['added'];a_expected=d['need_init'] and total_added>0;a_done=False
                     b_expected=b_done=c_done=False
                     c_expected=attitude_seen and not d['need_init'] and not map_created
@@ -305,7 +362,7 @@ def check(stream, *, hash_payloads=False):
                         pending_pair=(stage,d['n'])
                     else:
                         if pending_pair is None:raise ValueError('S2b OUT without IN')
-                        pending_pair=None;voxel_done=True;phase=2
+                        pending_pair=None;voxel_done=True;phase=2;group_times=d['times']
                 elif stage==6:
                     if kind==1:
                         if phase!=2 or not b_expected or b_done or attitude_seen:raise ValueError('S3b presence / order')
@@ -324,6 +381,44 @@ def check(stream, *, hash_payloads=False):
                         if d['created']:
                             if map_created or d['first_pid']!=0 or d['inserted']!=map_points:raise ValueError('S3c insertion count / first pid')
                             map_created=True
+                if hash_payloads:xxhash64(payload)
+            elif stage<=12:
+                payload=exact(stream,length);d=decode_payload(stage,kind,payload)
+                if frame!=last_frame or frame==NONE or grp==NONE:raise ValueError('group identifiers')
+                if kind==1:
+                    if pending_pair is not None:raise ValueError('group IN while pending')
+                    if stage==8:
+                        if (group_phase is not None and not group_finished()) or grp!=group+1 or grp>=len(group_times):raise ValueError('S0 group order')
+                        if d['k']!=grp:raise ValueError('S0 k/group mismatch')
+                        if d['idx']!=group_idx:raise ValueError('S0 idx differs from preceding group sizes')
+                        if d['first']!=first_group:raise ValueError('S0 first flag differs from first group')
+                        first_group=False;group_idx+=group_times[grp]
+                        group=grp;group_phase='s0'
+                    elif grp!=group:raise ValueError('group identifier changed')
+                    elif stage==9:
+                        if group_phase not in ('ready','imu','updated'):raise ValueError('S4i order')
+                    elif stage==10:
+                        if group_phase!='imu':raise ValueError('S5 order')
+                    elif stage==11:
+                        if group_phase!='cov':raise ValueError('S6 order')
+                    elif stage==12:
+                        if group_phase not in ('ready','imu','updated'):raise ValueError('S4g order')
+                    pending_pair=(stage,d)
+                else:
+                    if pending_pair is None:raise ValueError('group OUT without IN')
+                    if grp!=group:raise ValueError('group identifier changed')
+                    inlet=pending_pair[1]
+                    if stage in (9,10,12):
+                        last_key='update_last' if stage==10 else 'predict_last'
+                        target=inlet['current'] if stage==12 else inlet['imu_time']
+                        # Compare canonical f64 bytes: no tolerance, including signed zero.
+                        if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise ValueError(f'S{stage} pair {last_key} mismatch')
+                        if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise ValueError(f'S{stage} pair dt mismatch')
+                    if stage==8:cov_update_last=d['update_last']
+                    elif stage==9:cov_due=inlet['imu_time']-cov_update_last>0.0
+                    elif stage==10:cov_update_last=d['update_last']
+                    pending_pair=None
+                    group_phase={8:'ready',9:'imu',10:'cov',11:'updated',12:'done'}[stage]
                 if hash_payloads:xxhash64(payload)
             elif hash_payloads:xxhash64(exact(stream,length))
             else:

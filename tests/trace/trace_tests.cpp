@@ -63,19 +63,22 @@ TEST(Canonical, Fixture) {
     a.data.clear(); a.NEAR({9,2}); a.NEAR({}); EXPECT_EQ(hash_near({{9,2},{}}),xxhash64(a.data.data(),a.data.size()));
 }
 TEST(Writer, EndsAndSkippedCalls) {
+    // Stage 8..12 validation makes the old arbitrary stage 8/9 payloads invalid
+    // for reasons unrelated to call numbering; use valid S1a records instead.
+    // valid-divergence.bin uses grp=NONE for S3b, as carried over from step 4
+    // (trace-b.md); the grp!=NONE negative is test_divergence_s3b_identifiers_and_order.
     Writer w(dir()+"/valid.bin",header());
-    Bytes p; p.u32(123); EXPECT_EQ(w.record(8,3,NONE,NONE,p),0u);
-    EXPECT_EQ(w.record(9,2,3,4,p),1u); w.finish();
+    Bytes p=payload_s1a(0,0,1); EXPECT_EQ(w.record(1,3,NONE,NONE,p),0u);
+    p=payload_s1a(1,0,1); EXPECT_EQ(w.record(1,3,NONE,NONE,p),1u); w.finish();
     terminal(dir()+"/valid.bin",0,2,2);
     auto b=read(dir()+"/valid.bin"); const size_t start=header().bytes().data.size();
-    ASSERT_EQ(b.size(),start+22+22+23);
-    EXPECT_EQ(b[start],8); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],4); EXPECT_EQ(b[start+18],123);
-    EXPECT_EQ(b[start+22],9); EXPECT_EQ(b[start+23],2); EXPECT_EQ(b[start+24],1);
-    EXPECT_EQ(b[start+28],3); EXPECT_EQ(b[start+32],4);
+    ASSERT_EQ(b.size(),start+24+24+23);
+    EXPECT_EQ(b[start],1); EXPECT_EQ(b[start+1],3); EXPECT_EQ(b[start+14],6); EXPECT_EQ(b[start+18],0);
+    EXPECT_EQ(b[start+24],1); EXPECT_EQ(b[start+25],3); EXPECT_EQ(b[start+26],1);
     auto divergence=header(); divergence.mode=1;
     Writer skipped(dir()+"/valid-divergence.bin",divergence);
     EXPECT_EQ(skipped.record(1,3,NONE,NONE,{},false),0u);
-    EXPECT_EQ(skipped.record(6,2,3,4,Bytes{{0,1}}),1u); skipped.finish();
+    EXPECT_EQ(skipped.record(6,2,3,NONE,Bytes{{0,1}}),1u); skipped.finish();
     terminal(dir()+"/valid-divergence.bin",0,2,1);
     Writer stopped(dir()+"/reason1.bin",header()); EXPECT_THROW(stopped.stop(1),RangeError);
     terminal(dir()+"/reason1.bin",1,0);
@@ -342,4 +345,42 @@ TEST(Initialization, NonfiniteEveryComponent) {
     }
     EXPECT_EQ(state_checked,84u);EXPECT_EQ(cov_checked,8u);
     EXPECT_EQ(payload_s3b_out(0,state,cov,false).data,(std::vector<uint8_t>{0,0}));
+}
+
+TEST(GroupPayload, StateCovarianceAndDivergence) {
+    state_output s; Eigen::Matrix<double,30,30> cov=Eigen::Matrix<double,30,30>::Identity();
+    auto full=payload_prediction_out(0.25,4.0,s,cov,true,false);
+    EXPECT_EQ(full.data.size(),370u);
+    auto divergence=payload_prediction_out(0.25,4.0,s,cov,false,false);
+    EXPECT_EQ(divergence.data,(std::vector<uint8_t>{0,0}));
+    s.ba[2]=std::numeric_limits<double>::infinity();cov(29,28)=std::numeric_limits<double>::quiet_NaN();
+    divergence=payload_prediction_out(0.25,4.0,s,cov,false,true);
+    EXPECT_EQ(divergence.data,(std::vector<uint8_t>{1,1}));
+    full=payload_prediction_out(0.25,4.0,s,cov,true,true);
+    EXPECT_EQ(full.data.size(),7570u);EXPECT_EQ(full.data[full.data.size()-2],1);EXPECT_EQ(full.data.back(),1);
+}
+
+TEST(GroupPayload, ImuOutputsComeFromObservation) {
+    using Filter=esekfom::esekf<state_output,30,input_ikfom>;
+    auto observation=[](state_output&,esekfom::dyn_share_modified<double>& d) {
+        for(int i=0;i<6;++i){d.satu_check[i]=(i%2==1);d.z_IMU[i]=i+0.25;d.R_IMU[i]=2.0;}
+    };
+    Filter plain,recorded;
+    plain.init_dyn_share_modified_3h(nullptr,nullptr,nullptr,observation);
+    recorded.init_dyn_share_modified_3h(nullptr,nullptr,nullptr,observation);
+    bool saturation[6];Eigen::Matrix<double,6,1> z;
+    plain.update_iterated_dyn_share_IMU();recorded.update_iterated_dyn_share_IMU(saturation,&z);
+    for(int i=0;i<6;++i){EXPECT_EQ(saturation[i],i%2==1);EXPECT_EQ(z[i],i+0.25);}
+    Bytes a,b;a.STATE(plain.x_);b.STATE(recorded.x_);EXPECT_EQ(a.data,b.data);
+    a.data.clear();b.data.clear();a.COV(plain.get_P());b.COV(recorded.get_P());EXPECT_EQ(a.data,b.data);
+}
+
+TEST(Writer, HeaderFrameAndGroupOffsets) {
+    const std::string path=dir()+"/header-offsets.raw";
+    Writer w(path,header());
+    w.record(9,2,0x12345678u,0x9abcdef0u,{});w.finish();
+    auto bytes=read(path);const auto start=header().bytes().data.size();
+    ASSERT_GE(bytes.size(),start+18);
+    const std::vector<uint8_t> expected={0x78,0x56,0x34,0x12,0xf0,0xde,0xbc,0x9a};
+    EXPECT_EQ((std::vector<uint8_t>(bytes.begin()+start+6,bytes.begin()+start+14)),expected);
 }

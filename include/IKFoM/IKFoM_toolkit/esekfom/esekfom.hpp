@@ -239,13 +239,15 @@ public:
 		return true;
 	}
 	
-	void update_iterated_dyn_share_IMU() {
+	void update_iterated_dyn_share_IMU(bool* saturation=nullptr, Matrix<scalar_type,6,1>* residual=nullptr) {
 		
 		dyn_share_modified<scalar_type> dyn_share;
 		for(int i=0; i<maximum_iter; i++)
 		{
 			dyn_share.valid = true;
 			h_dyn_share_modified_2(x_, dyn_share);
+            if(saturation) for(int j=0;j<6;++j)saturation[j]=dyn_share.satu_check[j];
+            if(residual) *residual=dyn_share.z_IMU;
 
 			Matrix<scalar_type, 6, 1> z = dyn_share.z_IMU;
 
