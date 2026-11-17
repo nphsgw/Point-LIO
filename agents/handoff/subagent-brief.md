@@ -9,7 +9,7 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 - 30行以内を目安にする。問いは1つ。観点が2つあれば subagent を2つに分ける
 - 文書の中身を写さない。基準と範囲は「ファイル:行」とコミットで示す(並列の作業で行がずれないように)
 - 役割の定義(`.claude/agents/<役割>.md`)に書いた規則は繰り返さない
-- 出力先は subagent ごとに別のディレクトリにする(Claude Code のスクラッチパッドの下か、`~/data/slamrun-runs` の下の新しいディレクトリ)
+- 出力先は subagent ごとに別のディレクトリにする(Claude Code のスクラッチパッドの下か、`~/data/slamrun-runs` の下の新しいディレクトリ)。出力先のファイルは Write で書かせる(worktree で隔離した subagent が Bash の heredoc で worktree の外へ書こうとすると、隔離の検査に拒まれる。2026-11-17 に確認)
 - リポジトリの中のファイルを試しに変える subagent(investigator)だけを worktree で隔離して起動する。verifier は出力先にだけ書くので隔離しない。fork は使わない
 - worktree は今のブランチではなく、上流の既定のブランチ(`origin/HEAD`)から作られる。investigator には、最初に worktree で `git checkout --detach <コミット>` をして `git rev-parse HEAD` を返答に書かせる。コミットしていない変更は worktree に入らないので、要るなら先にコミットするか、出力先へ写して渡す
 - 使い終えた worktree は、subagent が終わると [.claude/hooks/remove-agent-worktree.sh](../../.claude/hooks/remove-agent-worktree.sh) が消す(`SubagentStop` フック。設定は `.claude/settings.json`)。未コミットの変更か、ほかの参照から辿れないコミットがあれば残して知らせる。残すべきものは worktree ではなく出力先に書かせる。残ったものは手で `.claude/hooks/remove-agent-worktree.sh <agent_id>` を実行して消す
