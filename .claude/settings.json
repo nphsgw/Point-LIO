@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "REMOVE_AGENT_WORKTREE_WAIT=15 \"$CLAUDE_PROJECT_DIR/.claude/hooks/remove-agent-worktree.sh\"",
+            "async": true,
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

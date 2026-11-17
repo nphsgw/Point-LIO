@@ -12,6 +12,7 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 - 出力先は subagent ごとに別のディレクトリにする(Claude Code のスクラッチパッドの下か、`~/data/slamrun-runs` の下の新しいディレクトリ)
 - リポジトリの中のファイルを試しに変える subagent(investigator)だけを worktree で隔離して起動する。verifier は出力先にだけ書くので隔離しない。fork は使わない
 - worktree は今のブランチではなく、上流の既定のブランチ(`origin/HEAD`)から作られる。investigator には、最初に worktree で `git checkout --detach <コミット>` をして `git rev-parse HEAD` を返答に書かせる。コミットしていない変更は worktree に入らないので、要るなら先にコミットするか、出力先へ写して渡す
+- 使い終えた worktree は、subagent が終わると [.claude/hooks/remove-agent-worktree.sh](../../.claude/hooks/remove-agent-worktree.sh) が消す(`SubagentStop` フック。設定は `.claude/settings.json`)。未コミットの変更か、ほかの参照から辿れないコミットがあれば残して知らせる。残すべきものは worktree ではなく出力先に書かせる。残ったものは手で `.claude/hooks/remove-agent-worktree.sh <agent_id>` を実行して消す
 - CLAUDE.md は subagent にも読み込まれる(2026-11-17 に確認)。主要コマンドの表やブランチの規則は依頼書に写さない
 - 同時に走らせるのは3〜4本まで。Docker のビルドを含むものは2〜3本まで。性能の計測は単独で走らせる
 
