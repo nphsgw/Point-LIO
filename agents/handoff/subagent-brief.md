@@ -2,11 +2,11 @@
 
 状態: 草案(2026-11-17)
 
-Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigator・locator)に作業を頼むときの依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。Codex への実装の依頼は[指示書](brief-template.md)を使う。
+Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigator・locator・doc-auditor)に作業を頼むときの依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。Codex への実装の依頼は[指示書](brief-template.md)を使う。
 
 ## 書き方
 
-- 30行以内を目安にする。問いは1つ。観点が2つあれば subagent を2つに分ける
+- 30行以内を目安にする。問いは1つ。観点が2つあれば subagent を2つに分ける(doc-auditor は例外で、[文書の監査](../../docs/README.md)の組み分けどおりに1つの依頼へまとめる)
 - 文書の中身を写さない。基準と範囲は「ファイル:行」とコミットで示す(並列の作業で行がずれないように)
 - 役割の定義(`.claude/agents/<役割>.md`)に書いた規則は繰り返さない
 - 出力先は subagent ごとに別のディレクトリにする(Claude Code のスクラッチパッドの下か、`~/data/slamrun-runs` の下の新しいディレクトリ)。出力先のファイルは Write で書かせる(worktree で隔離した subagent が Bash の heredoc で worktree の外へ書こうとすると、隔離の検査に拒まれる。2026-11-17 に確認)
@@ -19,8 +19,9 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 ## ひな形
 
 ```
-役割: 【reviewer | verifier | investigator | locator】
+役割: 【reviewer | verifier | investigator | locator | doc-auditor】
 目的: 【答える問いを1文で】
+観点: 【doc-auditor だけ。役割の定義の表から選ぶ。ほかの役割は行ごと消す】
 コミット: 【`dev` などのコミット。行番号はこのコミットのもの】
 基準: 【判定に使う文書と節。リンクだけ】
 読む範囲: 【ファイル:行の範囲】
@@ -30,7 +31,7 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 止まる条件: 【基準が曖昧で答えが2通りに分かれる、範囲の外を変える必要がある、など】
 返答(15行以内):
   1. 結論(1〜2行。locator は省く)
-  2. 表(reviewer: 指摘の件数を重さごとに。verifier: 検査ごとの終了コードと合否。investigator: 試した版ごとの終了コード。locator: ファイル:行と引用)
+  2. 表(reviewer: 指摘の件数を重さごとに。verifier: 検査ごとの終了コードと合否。investigator: 試した版ごとの終了コード。locator: ファイル:行と引用。doc-auditor: 観点ごとの件数を要判断/要判断でないに分けて)
   3. 出力先のファイルのパス(locator は省く。investigator は worktree の HEAD も)
   4. 読む範囲の外を読んだもの(ファイルと理由)。なければ「なし」
   5. 未確認の事項(investigator は起票候補も)
