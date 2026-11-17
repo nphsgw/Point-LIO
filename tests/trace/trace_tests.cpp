@@ -384,3 +384,47 @@ TEST(Writer, HeaderFrameAndGroupOffsets) {
     const std::vector<uint8_t> expected={0x78,0x56,0x34,0x12,0xf0,0xde,0xbc,0x9a};
     EXPECT_EQ((std::vector<uint8_t>(bytes.begin()+start+6,bytes.begin()+start+14)),expected);
 }
+
+TEST(S7, FailurePriorityAndThinning) {
+    trace::S7Point short_point, failed_plane, rejected;
+    failed_plane.fitted=true;failed_plane.near={1,2,3,4,5};
+    rejected=failed_plane;rejected.plane=true;
+    EXPECT_EQ(trace::s7_failure({short_point,short_point}),1);
+    EXPECT_EQ(trace::s7_failure({failed_plane,short_point}),2);
+    EXPECT_EQ(trace::s7_failure({rejected,short_point}),3);
+    EXPECT_EQ(trace::s7_failure({rejected,failed_plane}),3);
+    auto h=header();trace::S7Thinning thin(h.interval,h.first);
+    for(uint32_t i=0;i<140;++i) EXPECT_EQ(thin.select(i,false,false,true,0,0),i<100 || i%64==0);
+    EXPECT_TRUE(thin.select(140,true,false,true,0,0));
+    EXPECT_TRUE(thin.select(141,false,true,true,0,0));
+    for(int failure=1;failure<=3;++failure) {
+        for(uint32_t i=0;i<110;++i) {
+            uint32_t seq=142+110*(failure-1)+i;
+            EXPECT_EQ(thin.select(seq,false,false,false,2,failure),i<100 || seq%64==0);
+        }
+    }
+    trace::S7Thinning all(1,100);
+    for(uint32_t i=0;i<140;++i) EXPECT_TRUE(all.select(i,false,false,true,0,0));
+}
+
+TEST(S7, OutputsDoNotChangeUpdate) {
+    using Filter=esekfom::esekf<state_output,30,input_ikfom>;
+    for(int n:{0,1,29,30,31}) {
+        static int rows;rows=n;
+        auto observation=[](state_output&,Eigen::Matrix3d,Eigen::Matrix3d,esekfom::dyn_share_modified<double>& d) {
+            d.valid=rows!=0;if(!d.valid)return;
+            d.h_x=Eigen::MatrixXd::Zero(rows,12);d.z=Eigen::VectorXd::Constant(rows,0.125);d.M_Noise=2;
+            for(int i=0;i<rows;++i)d.h_x(i,i%12)=0.25;
+        };
+        Filter plain,recorded;plain.init_dyn_share_modified_3h(nullptr,nullptr,observation,nullptr);
+        recorded.init_dyn_share_modified_3h(nullptr,nullptr,observation,nullptr);
+        uint8_t branch=99;Eigen::MatrixXd z,hx;
+        EXPECT_EQ(plain.update_iterated_dyn_share_modified(),recorded.update_iterated_dyn_share_modified(&branch,&z,&hx));
+        EXPECT_EQ(branch,n==0?2:n<30?0:1);EXPECT_EQ(z.rows(),n);EXPECT_EQ(hx.rows(),n);EXPECT_EQ(hx.cols(),12);
+        for(int r=0;r<n;++r){EXPECT_EQ(z(r,0),0.125);for(int c=0;c<12;++c)EXPECT_EQ(hx(r,c),c==r%12?0.25:0.0);}
+        Bytes a,b;a.STATE(plain.x_);b.STATE(recorded.x_);EXPECT_EQ(a.data,b.data);
+        a.data.clear();b.data.clear();a.COV(plain.get_P());b.COV(recorded.get_P());EXPECT_EQ(a.data,b.data);
+    }
+}
+
+#include "s7_model_cases.inc"

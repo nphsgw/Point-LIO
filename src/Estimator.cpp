@@ -1,5 +1,7 @@
 // #include <../include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp>
 #include "Estimator.h"
+#include "trace.h"
+trace::S7Observation* trace_s7_observation=nullptr;
 
 PointCloudXYZI::Ptr normvec(new PointCloudXYZI(100000, 1));
 std::vector<int> time_seq;
@@ -215,8 +217,21 @@ void h_model_input(state_input &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_R,
 	effct_feat_num += effect_num_k;
 }
 
+// Diagnostic only: retain the observation's f32 expression and evaluate all
+// five residuals. Any NaN propagates even when later residuals are finite.
+float trace::plane_residual_max(const Eigen::Vector4f& plane,const PointVector& points)
+{
+    float maximum=0;
+    for(const auto& p:points) {
+        const float residual=fabs(plane(0)*p.x + plane(1)*p.y + plane(2)*p.z + plane(3));
+        if(std::isnan(residual) || residual>maximum)maximum=residual;
+    }
+    return maximum;
+}
+
 void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_R, esekfom::dyn_share_modified<double> &ekfom_data)
 {
+    if(trace_s7_observation)trace_s7_observation->points.resize(time_seq[k]);
 	bool match_in_map = false;
 	VF(4) pabcd;
 	pabcd.setZero();
@@ -224,6 +239,7 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
 	int effect_num_k = 0;
 	for (int j = 0; j < time_seq[k]; j++)
 	{
+        auto* trace_point=trace_s7_observation?&trace_s7_observation->points[j]:nullptr;
 		PointType &point_body_j  = feats_down_body->points[idx+j+1];
 		PointType &point_world_j = feats_down_world->points[idx+j+1];
 		pointBodyToWorld(&point_body_j, &point_world_j); 
@@ -234,7 +250,14 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
 		{
 			auto &points_near = Nearest_Points[idx+j+1];
 			
-            ivox_->GetClosestPoint(point_world_j, points_near, NUM_MATCH_POINTS); // 
+            if(trace_point) {
+                trace_point->query=point_world_j;
+                IVoxType::DistPoint next;double outside;
+                ivox_->GetClosestPoint(point_world_j,points_near,NUM_MATCH_POINTS,5.0,&next,
+                    &trace_point->near,&trace_point->distances,&outside);
+                trace_point->has_next=next.node!=nullptr;trace_point->next_distance=next.dist;
+                trace_point->has_outside=outside!=std::numeric_limits<double>::infinity();trace_point->outside_distance=outside;
+            } else ivox_->GetClosestPoint(point_world_j, points_near, NUM_MATCH_POINTS); //
 			
 			if ((points_near.size() < NUM_MATCH_POINTS)) // || pointSearchSqDis[NUM_MATCH_POINTS - 1] > 5)
 			{
@@ -243,8 +266,10 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
 			else
 			{
 				point_selected_surf[idx+j+1] = false;
+                if(trace_point)trace_point->fitted=true;
 				if (esti_plane(pabcd, points_near, plane_thr)) //(planeValid)
 				{
+                    if(trace_point)trace_point->plane=true;
 					float pd2 = fabs(pabcd(0) * point_world_j.x + pabcd(1) * point_world_j.y + pabcd(2) * point_world_j.z + pabcd(3));
 					// V3D norm_vec;
 					// M3D Rpf, pf;
@@ -264,6 +289,7 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
 					// 	pabcd(2) = weight * pabcd(2);
 					// 	pabcd(3) = weight * pabcd(3);
 					// }
+                    if(trace_point)trace_point->pd2=pd2;
 					if (p_norm > match_s * pd2 * pd2)
 					{
 						// point_selected_surf[i] = true;
@@ -277,7 +303,15 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
 				}  
 			}
 		}
+        if(trace_point) {
+            trace_point->accepted=point_selected_surf[idx+j+1];
+            if(trace_point->fitted) {
+                for(int c=0;c<4;++c)trace_point->pabcd[c]=pabcd(c);
+                trace_point->residual=trace::plane_residual_max(pabcd,Nearest_Points[idx+j+1]);
+            }
+        }
 	}
+    if(trace_s7_observation)trace_s7_observation->effective=effect_num_k;
 	if (effect_num_k == 0) 
 	{
 		ekfom_data.valid = false;

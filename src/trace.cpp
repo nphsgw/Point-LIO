@@ -135,7 +135,7 @@ Bytes Header::bytes() const {
     b.u8(mode);b.u8(writer);b.string(commit);b.B(dirty);b.string(build);b.string(compiler);b.string(image);b.string(threads);b.string(cpu);
     sha(b,config_sha256);sha(b,input_sha256);b.u32(interval);b.u32(first);return b;
 }
-Writer::Writer(const std::string& path,const Header& h) {
+Writer::Writer(const std::string& path,const Header& h):thinning_(h.interval,h.first) {
     full_=h.mode==0; Bytes b=h.bytes(); file_=std::fopen(path.c_str(),"wb"); if(!file_)throw WriteError("cannot open trace: "+path);
     try {write(b);flush();} catch(...) {std::fclose(file_);file_=nullptr;throw;}
 }
@@ -169,3 +169,24 @@ void Writer::finish(uint8_t reason) {
 [[noreturn]] void Writer::stop(uint8_t reason) {finish(reason);throw RangeError(reason);}
 void Writer::set_counters_for_test(uint32_t frame,uint32_t call,uint32_t s7) {frame_=frame;call_=call;s7_=s7;}
 } // namespace trace
+
+namespace trace {
+void append_s7_point(Bytes& b,const S7Point& p) {
+    b.PQ(p.query);b.NEAR(p.near);for(double d:p.distances)b.f64(d);
+    b.B(p.has_next);if(p.has_next)b.f64(p.next_distance);
+    b.B(p.has_outside);if(p.has_outside)b.f64(p.outside_distance);
+    b.B(p.fitted);
+    if(p.fitted){b.B(p.plane);for(float v:p.pabcd)b.f32(v);b.f32(p.residual);if(p.plane)b.f32(p.pd2);}
+    b.B(p.accepted);
+}
+uint8_t s7_failure(const std::vector<S7Point>& points) {
+    bool fitted=false;
+    for(const auto& p:points){if(p.plane)return 3;fitted=fitted || p.fitted;}
+    return fitted?2:1;
+}
+bool S7Thinning::select(uint32_t s7,bool first,bool last,bool valid,uint8_t branch,uint8_t failure) {
+    const auto category=valid?branch:failure+1;
+    const bool rare=counts_.at(category)++<first_;
+    return first || last || s7%interval_==0 || rare;
+}
+}

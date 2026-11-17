@@ -609,6 +609,68 @@ void predict_state_to_group()
                         trace::payload_prediction_out(dt,time_predict_last_const,kf_output.x_,kf_output.get_P(),g_trace->full(),false));
 }
 
+namespace {
+// Retain only one S7 inlet. No other trace calls occur before its OUT.
+struct S7Trace {
+    trace::Bytes inlet, covariance;
+    trace::S7Observation observation;
+    Eigen::MatrixXd z,hx;
+    uint32_t seq=0,frame=0,group=0;
+    bool first=false,last=false;
+    uint8_t branch=2;
+    S7Trace() {
+        seq=g_trace->next_s7();frame=g_trace->last_frame();group=k;
+        if(g_trace->full()) {
+            // Read the actual variables used by the immediately following call.
+            covariance.COV(kf_output.get_P());
+            inlet.u32(seq);inlet.H(trace::hash_state(kf_output.x_));
+            inlet.H(trace::xxhash64(covariance.data.data(),covariance.data.size()));
+            first=k==0;last=k+1==time_seq.size();
+            trace_s7_observation=&observation;
+        }
+    }
+    ~S7Trace() { trace_s7_observation=nullptr; }
+    void capture_group() {
+        if(!g_trace->full())return;
+        // These are captured before the update, not reconstructed at its exit.
+        group_input.u32(idx);group_input.u32(k);group_input.u32(time_seq[k]);
+        trace::Bytes points;for(int j=0;j<time_seq[k];++j)points.PL(feats_down_body->points[idx+j+1]);
+        group_input.H(trace::xxhash64(points.data.data(),points.data.size()));
+        group_input.B(first);if(first)group_input.H(trace::hash_map(*ivox_));
+    }
+    void finish(bool valid) {
+        trace_s7_observation=nullptr;
+        bool selected=false;
+        trace::Bytes out;
+        if(g_trace->full()) {
+            selected=g_trace->s7_thinning().select(seq,first,last,valid,branch,
+                valid?0:trace::s7_failure(observation.points));
+            inlet.B(selected);
+            if(selected)inlet.data.insert(inlet.data.end(),covariance.data.begin(),covariance.data.end());
+            inlet.data.insert(inlet.data.end(),group_input.data.begin(),group_input.data.end());
+            out.B(selected);out.B(valid);out.u8(branch);out.u32(observation.effective);
+            for(const auto& p:observation.points)trace::append_s7_point(out,p);
+            for(int j=0;j<time_seq[k];++j)out.PW(feats_down_world->points[idx+j+1]);
+        }
+        trace::Bytes output_covariance;
+        if(g_trace->full()) {
+            output_covariance.COV(kf_output.get_P());
+            out.STATE(kf_output.x_);out.H(trace::hash_state(kf_output.x_));
+            out.H(trace::xxhash64(output_covariance.data.data(),output_covariance.data.size()));
+        }
+        trace::append_state_cov(out,kf_output.x_,kf_output.get_P(),false,false);
+        if(g_trace->full() && selected){
+            out.data.insert(out.data.end(),output_covariance.data.begin(),output_covariance.data.end());
+            out.Z(z);out.HX(hx);
+        }
+        g_trace->record(13,1,frame,group,inlet,g_trace->full());
+        g_trace->record(13,2,frame,group,out);
+    }
+private:
+    trace::Bytes group_input;
+};
+}
+
 void transform_group_points()
 {
                     for (int j = 0; j < time_seq[k]; j++)
@@ -847,8 +909,13 @@ void process_measures(MappingOutput &out)
                         idx += time_seq[k];
                         continue;
                     }
-                    if (!kf_output.update_iterated_dyn_share_modified()) 
+                    std::unique_ptr<S7Trace> s7_trace;
+                    if(g_trace){s7_trace.reset(new S7Trace());s7_trace->capture_group();}
+                    if (!(s7_trace && g_trace->full()
+                        ? kf_output.update_iterated_dyn_share_modified(&s7_trace->branch,&s7_trace->z,&s7_trace->hx)
+                        : kf_output.update_iterated_dyn_share_modified()))
                     {
+                        if(s7_trace)s7_trace->finish(false);
                         idx = idx+time_seq[k];
                         continue;
                     }
@@ -868,6 +935,7 @@ void process_measures(MappingOutput &out)
                     }
 
                     transform_group_points();
+                    if(s7_trace)s7_trace->finish(true);
                 
                     solve_time += omp_get_wtime() - solve_start;
     

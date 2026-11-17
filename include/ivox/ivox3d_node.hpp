@@ -61,7 +61,7 @@ class IVoxNode {
     // BL-012: 距離が max_range 未満の点のうち、(距離, pid) の小さい K + 1 点を dis_points に足す。
     // 1点多く残すのは、全体での次の候補(K + 1 番目)を取りこぼさないため
     int KNNPointByCondition(std::vector<DistPoint>& dis_points, const PointT& point, const int& K,
-                            const double& max_range);
+                            const double& max_range, double* outside_min = nullptr);
 
    private:
     std::vector<PointT> points_;
@@ -149,7 +149,7 @@ PointT IVoxNode<PointT, dim>::GetPoint(const std::size_t idx) const {
 
 template <typename PointT, int dim>
 int IVoxNode<PointT, dim>::KNNPointByCondition(std::vector<DistPoint>& dis_points, const PointT& point, const int& K,
-                                               const double& max_range) {
+                                               const double& max_range, double* outside_min) {
     std::size_t old_size = dis_points.size();
 // #define INNER_TIMER
 #ifdef INNER_TIMER
@@ -171,6 +171,8 @@ int IVoxNode<PointT, dim>::KNNPointByCondition(std::vector<DistPoint>& dis_point
 #endif
         if (d < max_range * max_range) {
             dis_points.template emplace_back(DistPoint(d, this, &pt - points_.data()));
+        } else if (outside_min && d >= max_range * max_range && d < *outside_min) {
+            *outside_min = d;
         }
 #ifdef INNER_TIMER
         auto t2 = std::chrono::high_resolution_clock::now();

@@ -88,7 +88,8 @@ class IVox {
     /// BL-012: 距離が max_range 未満の候補から、(距離, pid) の小さい max_num 点をその順に返す。
     /// next が非 null なら、選ばれなかった候補のうち (距離, pid) で最小のものを入れる(なければ node が nullptr)
     bool GetClosestPoint(const PointType& pt, PointVector& closest_pt, int max_num = 5, double max_range = 5.0,
-                         DistPoint* next = nullptr);
+                         DistPoint* next = nullptr, std::vector<uint32_t>* pids = nullptr,
+                         std::vector<double>* distances = nullptr, double* outside_min = nullptr);
 
     /// get nn in cloud
     bool GetClosestPoint(const PointVector& cloud, PointVector& closest_cloud);
@@ -149,7 +150,11 @@ bool IVox<dim, node_type, PointType>::GetClosestPoint(const PointType& pt, Point
 
 template <int dim, IVoxNodeType node_type, typename PointType>
 bool IVox<dim, node_type, PointType>::GetClosestPoint(const PointType& pt, PointVector& closest_pt, int max_num,
-                                                      double max_range, DistPoint* next) {
+                                                      double max_range, DistPoint* next, std::vector<uint32_t>* pids,
+                                                      std::vector<double>* distances, double* outside_min) {
+    if(pids)pids->clear();
+    if(distances)distances->clear();
+    if(outside_min)*outside_min=std::numeric_limits<double>::infinity();
     std::vector<DistPoint> candidates;
     candidates.reserve((max_num + 1) * nearby_grids_.size());
     if (next != nullptr) {
@@ -174,7 +179,7 @@ bool IVox<dim, node_type, PointType>::GetClosestPoint(const PointType& pt, Point
 #ifdef INNER_TIMER
             auto t1 = std::chrono::high_resolution_clock::now();
 #endif
-            auto tmp = iter->second->second.KNNPointByCondition(candidates, pt, max_num, max_range);
+            auto tmp = iter->second->second.KNNPointByCondition(candidates, pt, max_num, max_range, outside_min);
 #ifdef INNER_TIMER
             auto t2 = std::chrono::high_resolution_clock::now();
             auto knn = std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count();
@@ -227,6 +232,8 @@ bool IVox<dim, node_type, PointType>::GetClosestPoint(const PointType& pt, Point
     closest_pt.clear();
     for (auto& it : candidates) {
         closest_pt.emplace_back(it.Get());
+        if(pids)pids->push_back(it.pid);
+        if(distances)distances->push_back(it.dist);
     }
     return closest_pt.empty() == false;
 }

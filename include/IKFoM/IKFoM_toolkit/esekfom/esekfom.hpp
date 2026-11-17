@@ -181,7 +181,9 @@ public:
 		}
 	}
 
-	bool update_iterated_dyn_share_modified() {
+	bool update_iterated_dyn_share_modified(uint8_t* branch=nullptr,
+            Matrix<scalar_type,Eigen::Dynamic,Eigen::Dynamic>* trace_z=nullptr,
+            Matrix<scalar_type,Eigen::Dynamic,Eigen::Dynamic>* trace_hx=nullptr) {
 		dyn_share_modified<scalar_type> dyn_share;
 		state x_propagated = x_;
 		int dof_Measurement;
@@ -192,6 +194,9 @@ public:
 			h_dyn_share_modified_1(x_, P_.template block<3, 3>(0, 0), P_. template block<3, 3>(3, 3), dyn_share);
 			if(! dyn_share.valid)
 			{
+                if(branch)*branch=2;
+                if(trace_z)trace_z->resize(0,1);
+                if(trace_hx)trace_hx->resize(0,12);
 				return false;
 				// continue;
 			}
@@ -199,6 +204,8 @@ public:
 			// Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> R = dyn_share.R; 
 			Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> h_x = dyn_share.h_x;
 			// Matrix<scalar_type, Eigen::Dynamic, Eigen::Dynamic> h_v = dyn_share.h_v;
+            if(trace_z)*trace_z=z;
+            if(trace_hx)*trace_hx=h_x;
 			dof_Measurement = h_x.rows();
 			m_noise = dyn_share.M_Noise;
 			// dof_Measurement_noise = dyn_share.R.rows();
@@ -212,6 +219,7 @@ public:
 			Matrix<scalar_type, n, Eigen::Dynamic> K_;
 			if(n > dof_Measurement)
 			{
+                if(branch)*branch=0;
 				PHT = P_. template block<n, 12>(0, 0) * h_x.transpose();
 				HPHT = h_x * PHT.topRows(12);
 				for (int m = 0; m < dof_Measurement; m++)
@@ -222,6 +230,7 @@ public:
 			}
 			else
 			{
+                if(branch)*branch=1;
 				Matrix<scalar_type, 12, 12> HTH = m_noise * h_x.transpose() * h_x;
 				Matrix<scalar_type, n, n> P_inv = P_.inverse();
 				P_inv.template block<12, 12>(0, 0) += HTH;
