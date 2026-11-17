@@ -197,12 +197,12 @@ PYMAPCONFIG
 '
 
 # The standalone suite must assemble exactly the tests that need no C++ output.
-python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 62 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
+python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 74 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
 # Explicitly requested, missing fixture directories/files must fail rather than skip.
 mkdir "$out/empty-fixtures"
 for fixtures in "$out/missing-fixtures" "$out/empty-fixtures"; do
   set +e
-  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 68 > "$out/missing-fixtures.log" 2>&1
+  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 81 > "$out/missing-fixtures.log" 2>&1
   rc=$?
   set -e
   test "$rc" = 1
@@ -268,5 +268,5 @@ with open(sys.argv[1],"rb") as f:
             d=tf.decode_payload(stage,kind,p);key=(d["type"],d["result"]);counts[key]=counts.get(key,0)+1
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
-python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 68
+python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 81
 echo "trace tests: $out"

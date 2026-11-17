@@ -109,8 +109,14 @@ def read_header(stream):
     h.update(mode=mode,writer=writer,commit=commit,dirty=dirty,interval=interval,first=first)
     return h
 
+def s7_failure(points):
+    # Furthest progress wins, including mixtures of rejected point kinds.
+    if any(p.get('plane',False) for p in points):return 3
+    if any(p['fitted'] for p in points):return 2
+    return 1
+
 def decode_payload(stage,kind,payload,input_n=None):
-    """Decode S1a through S4g; reject surplus and missing fields."""
+    """Decode S1a through S7; reject surplus and missing fields."""
     f=io.BytesIO(payload);r=Canonical(f);d={}
     def u():return r.unpack('I')[0]
     if stage==1:
@@ -217,7 +223,9 @@ def decode_payload(stage,kind,payload,input_n=None):
                 if stage==9:d['imu_rec']=u();d['imu_time']=r.unpack('d')[0]
                 else:d['current']=r.unpack('d')[0];queue()
             elif stage==10:
-                d['cov']=r.COV();d['imu_rec']=u();d['imu_time'],d['update_last']=r.unpack('2d')
+                cov_start=f.tell();d['cov']=r.COV()
+                if d['cov_hash']!=xxhash64(payload[cov_start:cov_start+7200]):raise ValueError('cov hash mismatch')
+                d['imu_rec']=u();d['imu_time'],d['update_last']=r.unpack('2d')
             else:d['angular']=r.V3();d['acceleration']=r.V3()
         else:
             if stage==11:
@@ -235,6 +243,56 @@ def decode_payload(stage,kind,payload,input_n=None):
             d['state_bad']=r.B();d['cov_bad']=r.B()
             if d['state_bad']!=any(not math.isfinite(x) for x in d['state']):raise ValueError('prediction nonfinite state flags disagree')
             if 'cov' in d and d['cov_bad']!=any(not math.isfinite(x) for row in d['cov'] for x in row):raise ValueError('prediction nonfinite covariance flags disagree')
+    elif stage==13:
+        if kind==1:
+            d['s7']=u();d['state_hash']=r.H();d['cov_hash']=r.H();d['selected']=r.B()
+            if d['selected']:
+                start=f.tell();d['cov']=r.COV()
+                if d['cov_hash']!=xxhash64(payload[start:start+7200]):raise ValueError('cov hash mismatch')
+            d['idx'],d['k']=r.unpack('ii');d['n']=u();d['points_hash']=r.H();d['first']=r.B()
+            if d['first']:d['map_hash']=r.H()
+        elif kind==2:
+            if input_n is None:raise ValueError('S7 OUT without IN')
+            d['selected']=r.B();d['valid']=r.B();d['branch']=r.unpack('B')[0];d['effective']=u()
+            if input_n>(len(payload)-f.tell())//18:raise ValueError('S7 point count/length')
+            details=[]
+            for _ in range(input_n):
+                p=dict(query=r.PQ(),near=r.NEAR());p['distances']=list(r.unpack('d'*len(p['near'])))
+                p['has_next']=r.B()
+                if p['has_next']:p['next_distance']=r.unpack('d')[0]
+                p['has_outside']=r.B()
+                if p['has_outside']:p['outside_distance']=r.unpack('d')[0]
+                p['fitted']=r.B()
+                if p['fitted']:
+                    p['plane']=r.B();p['pabcd']=list(r.unpack('4f'));p['residual']=r.unpack('f')[0]
+                    if p['plane']:p['pd2']=r.unpack('f')[0]
+                p['accepted']=r.B()
+                if p['fitted']!=(len(p['near'])==5):raise ValueError('S7 fitted/near mismatch')
+                if p['accepted'] and not p.get('plane',False):raise ValueError('S7 accepted without plane')
+                if p['has_next'] and len(p['near'])!=5:raise ValueError('S7 next candidate requires five neighbors')
+                if any(not a<=b for a,b in zip(p['distances'],p['distances'][1:])):raise ValueError('S7 neighbor distances are not ascending')
+                if any(a==b and pa>pb for a,b,pa,pb in zip(p['distances'],p['distances'][1:],p['near'],p['near'][1:])):raise ValueError('S7 equal-distance pid order')
+                if any(not distance<25.0 for distance in p['distances']):raise ValueError('S7 neighbor distance outside range')
+                if p['has_next'] and not p['next_distance']<25.0:raise ValueError('S7 next candidate distance outside range')
+                if p['has_next'] and not p['next_distance']>=p['distances'][-1]:raise ValueError('S7 next distance precedes neighbors')
+                if p['has_outside'] and not p['outside_distance']>=25.0:raise ValueError('S7 outside distance below range')
+                details.append(p)
+            d['details']=details;d['points']=[r.PW() for _ in range(input_n)]
+            start=f.tell();d['state']=r.STATE();d['state_hash']=r.H();d['cov_hash']=r.H()
+            if d['state_hash']!=xxhash64(payload[start:start+336]):raise ValueError('state hash mismatch')
+            d['state_bad']=r.B();d['cov_bad']=r.B()
+            if d['state_bad']!=any(not math.isfinite(x) for x in d['state']):raise ValueError('S7 nonfinite state flags disagree')
+            if d['selected']:
+                start=f.tell();d['cov']=r.COV()
+                if d['cov_hash']!=xxhash64(payload[start:start+7200]):raise ValueError('cov hash mismatch')
+                if d['cov_bad']!=any(not math.isfinite(x) for row in d['cov'] for x in row):raise ValueError('S7 nonfinite covariance flags disagree')
+                d['z']=r.Z();d['hx']=r.HX()
+                expected=d['effective'] if d['valid'] else 0
+                if len(d['z'])!=expected or len(d['hx'])!=expected:raise ValueError('S7 Z/HX row count')
+            if d['effective']!=sum(p['accepted'] for p in details):raise ValueError('S7 effective/accepted mismatch')
+            if d['valid']!=(d['effective']>0):raise ValueError('S7 valid/effective mismatch')
+            if d['branch']!=((1 if d['effective']>=30 else 0) if d['valid'] else 2):raise ValueError('S7 branch/valid/effective mismatch')
+        else:raise ValueError('S7 kind')
     else:raise ValueError('decoder not implemented')
     if f.read(1):raise ValueError('surplus stage payload')
     return d
@@ -250,11 +308,11 @@ def check(stream, *, hash_payloads=False):
     frame_open=False
     group=-1;group_phase=None;group_times=[];group_idx=-1;first_group=True
     cov_update_last=None;cov_due=False
+    next_s7=0;s7_counts={};group_inlet=None
     closed=True;phase=0;voxel_done=False
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
     def group_finished():
-        # Step 5 ends a group at S4g OUT; step 6 will move this to S7 OUT.
         return group_phase=='done'
 
     def finish_frame(check_groups=True):
@@ -303,9 +361,12 @@ def check(stream, *, hash_payloads=False):
                 if frame==NONE or grp==NONE:raise ValueError('divergence group identifiers')
         else:
             # Only full records carry the times needed for this branch test.
+            if pending_pair is None and group_phase=='cov' and (stage,kind)!=(11,1):raise ValueError('S6 must immediately follow S5')
+            if stage in (14,15) and group_phase is None:finish_frame(check_groups=False)
+            if stage in (14,15) and grp!=NONE:raise ValueError('frame stage has group identifier')
+            if stage in (14,15) and not group_finished():raise ValueError('frame stage before group completed')
             if pending_pair is None:
-                if group_phase=='imu' and ((stage,kind)==(10,1))!=cov_due:raise ValueError('S5 presence disagrees with dt_cov')
-                if group_phase=='cov' and (stage,kind)!=(11,1):raise ValueError('S6 must immediately follow S5')
+                if 8<=stage<=13 and group_phase=='imu' and ((stage,kind)==(10,1))!=cov_due:raise ValueError('S5 presence disagrees with dt_cov')
             if pending_lidar is not None and stage!=1:raise ValueError('S2a must be immediately followed by S1a')
             if pending_pair is not None and (stage!=pending_pair[0] or kind!=2 or frame!=last_frame):
                 raise ValueError('IN must be immediately followed by same-frame OUT')
@@ -382,8 +443,8 @@ def check(stream, *, hash_payloads=False):
                             if map_created or d['first_pid']!=0 or d['inserted']!=map_points:raise ValueError('S3c insertion count / first pid')
                             map_created=True
                 if hash_payloads:xxhash64(payload)
-            elif stage<=12:
-                payload=exact(stream,length);d=decode_payload(stage,kind,payload)
+            elif stage<=13:
+                payload=exact(stream,length);d=decode_payload(stage,kind,payload,pending_pair[1]['n'] if stage==13 and pending_pair else None)
                 if frame!=last_frame or frame==NONE or grp==NONE:raise ValueError('group identifiers')
                 if kind==1:
                     if pending_pair is not None:raise ValueError('group IN while pending')
@@ -393,16 +454,24 @@ def check(stream, *, hash_payloads=False):
                         if d['idx']!=group_idx:raise ValueError('S0 idx differs from preceding group sizes')
                         if d['first']!=first_group:raise ValueError('S0 first flag differs from first group')
                         first_group=False;group_idx+=group_times[grp]
-                        group=grp;group_phase='s0'
+                        group=grp;group_phase='s0';group_inlet=d
                     elif grp!=group:raise ValueError('group identifier changed')
                     elif stage==9:
                         if group_phase not in ('ready','imu','updated'):raise ValueError('S4i order')
+                        # Missing S4i calls require J1; only recorded calls can be bounded here.
+                        if not d['imu_time']<group_inlet['current']:raise ValueError('S4i IMU time must precede group time')
                     elif stage==10:
                         if group_phase!='imu':raise ValueError('S5 order')
                     elif stage==11:
                         if group_phase!='cov':raise ValueError('S6 order')
                     elif stage==12:
                         if group_phase not in ('ready','imu','updated'):raise ValueError('S4g order')
+                    elif stage==13:
+                        if group_phase!='predicted':raise ValueError('S7 must immediately follow S4g')
+                        if (d['idx'],d['k'],d['n'])!=(group_inlet['idx'],group_inlet['k'],group_times[group]):raise ValueError('S7 idx/k/n differs from S0/time_seq')
+                        if d['first']!=(group==0):raise ValueError('S7 first/map hash presence')
+                        if d['s7']!=next_s7:raise ValueError('S7 counter not contiguous from zero')
+                        next_s7+=1
                     pending_pair=(stage,d)
                 else:
                     if pending_pair is None:raise ValueError('group OUT without IN')
@@ -414,11 +483,17 @@ def check(stream, *, hash_payloads=False):
                         # Compare canonical f64 bytes: no tolerance, including signed zero.
                         if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise ValueError(f'S{stage} pair {last_key} mismatch')
                         if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise ValueError(f'S{stage} pair dt mismatch')
+                    if stage==13:
+                        if d['selected']!=inlet['selected']:raise ValueError('S7 IN/OUT covariance selection mismatch')
+                        key=('branch',d['branch']) if d['valid'] else ('failure',s7_failure(d['details']))
+                        rank=s7_counts.get(key,0);s7_counts[key]=rank+1
+                        selected=inlet['first'] or group==len(group_times)-1 or inlet['s7']%header['interval']==0 or rank<header['first']
+                        if inlet['selected']!=selected:raise ValueError('S7 covariance thinning rule mismatch')
                     if stage==8:cov_update_last=d['update_last']
                     elif stage==9:cov_due=inlet['imu_time']-cov_update_last>0.0
                     elif stage==10:cov_update_last=d['update_last']
                     pending_pair=None
-                    group_phase={8:'ready',9:'imu',10:'cov',11:'updated',12:'done'}[stage]
+                    group_phase={8:'ready',9:'imu',10:'cov',11:'updated',12:'predicted',13:'done'}[stage]
                 if hash_payloads:xxhash64(payload)
             elif hash_payloads:xxhash64(exact(stream,length))
             else:

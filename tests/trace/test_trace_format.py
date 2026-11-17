@@ -12,6 +12,7 @@ import tempfile
 import contextlib
 import make_trace_inputs as inputs
 import trace_format as tf
+from s7_cases import S7Tests, pair as s7_pair
 import check_trace_sources as sources
 
 # https://github.com/Cyan4973/xxHash/blob/v0.8.2/tests/sanity_test_vectors.h
@@ -80,14 +81,16 @@ def group_payloads(update_last=1.0,imu_time=3.0):
             (11,1,hashes+struct.pack('<6d',1,2,3,4,5,6)),
             (11,2,bytes([0,1,0,1,0,1])+struct.pack('<6d',7,8,9,10,11,12)+tail+cov+bytes(2)),
             (12,1,hashes+struct.pack('<2d',imu_time,4)+queue),
-            (12,2,struct.pack('<2d',4-imu_time,4)+tail+bytes(2))]
+            (12,2,struct.pack('<2d',4-imu_time,4)+tail+bytes(2)),
+            (13,1,s7_pair()[0]),(13,2,s7_pair()[1])]
 
-def synthetic_groups(frame,times,first):
+def synthetic_groups(frame,times,first,s7_start=0):
     result=[];idx=-1
     for group,count in enumerate(times):
         for stage,kind,payload in group_payloads():
             if (stage,kind)==(8,1):
                 payload=bytearray(payload);struct.pack_into('<Bii',payload,0,int(first),idx,group);payload=bytes(payload)
+            if stage==13:payload=s7_pair(s7_start+group,idx,group,(0,)*count,True,group==0)[kind-1]
             result.append((stage,kind,frame,group,payload))
         idx+=count;first=False
     return result
@@ -120,6 +123,7 @@ class GroupTests(unittest.TestCase):
                 pin+=struct.pack('<dId',81.25,82,83.5)
                 inlet.update(predict_last=81.25,imu_rec=82,imu_time=83.5)
             elif stage==10:
+                inlet['cov_hash']=ch;pin=struct.pack('<QQ',inlet['state_hash'],ch)
                 pin+=cov_wire+struct.pack('<Idd',91,92.25,93.5)
                 inlet.update(cov=cov,imu_rec=91,imu_time=92.25,update_last=93.5)
             elif stage==11:
@@ -164,19 +168,22 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(checked,6)
 
     def two_groups(self):
-        stages=self.stages();start=len(stages)-10
+        stages=self.stages();start=len(stages)-12
         pair=ReviewFormatTests().pair(3,times=(2,1),assignment=(0,1,2),points=((1,2,3,4,5),(6,7,8,9,5),(11,12,13,14,10)))
         stages[start-2:start]=pair
+        for j in (start+10,start+11):
+            stages[j]=(*stages[j][:4],s7_pair(0,-1,0,(0,0))[stages[j][1]-1])
         second=[]
         for stage,kind,frame,_,payload in stages[start:]:
             if (stage,kind)==(8,1):
                 payload=bytearray(payload);struct.pack_into('<Bii',payload,0,0,1,1);payload=bytes(payload)
+            if stage==13:payload=s7_pair(1,1,1,(0,),True,False)[kind-1]
             second.append((stage,kind,frame,1,payload))
         return stages+second
 
     def test_group_count_at_frame_end(self):
         stages=self.two_groups();InitializationTests().check_stages(stages)
-        for label,bad in [('last group',stages[:-10]),('all groups',stages[:-20])]:
+        for label,bad in [('last group',stages[:-12]),('all groups',stages[:-24])]:
             for boundary in ('terminal','reception'):
                 with self.subTest(missing=label,boundary=boundary):
                     if boundary=='reception':bad_wire=bad+[(1,3,NONE,NONE,struct.pack('<IBB',4,0,1))]
@@ -197,7 +204,7 @@ class GroupTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'S0 '+field):InitializationTests().check_stages(bad)
 
         next_frame=lidar_receptions(5)[-2:]+[(2,3,4,NONE,struct.pack('<IIddBBI4I',4,4,5,5.01,0,0,0,NONE,NONE,NONE,0))]
-        next_frame+=ReviewFormatTests().pair(4)+synthetic_groups(4,[1],False)
+        next_frame+=ReviewFormatTests().pair(4)+synthetic_groups(4,[1],False,2)
         InitializationTests().check_stages(stages+next_frame)
         i=next(i for i,x in enumerate(next_frame) if x[:2]==(8,1))
         next_frame[i]=(*next_frame[i][:4],b'\1'+next_frame[i][4][1:])
@@ -205,7 +212,7 @@ class GroupTests(unittest.TestCase):
 
     def test_group_order_and_identifiers(self):
         stages=self.stages();InitializationTests().check_stages(stages)
-        start=len(stages)-10
+        start=len(stages)-12
         for i in range(10):
             with self.subTest(missing=i):
                 # Removing a whole optional S5/S6 pair is checked separately below.
@@ -228,7 +235,7 @@ class GroupTests(unittest.TestCase):
         with self.assertRaises(ValueError):InitializationTests().check_stages(bad)
 
     def test_s5_presence_from_covariance_time(self):
-        positive=self.stages();start=len(positive)-10
+        positive=self.stages();start=len(positive)-12
         missing=positive[:start+4]+positive[start+8:]
         with self.subTest(case='positive dt missing S5/S6'):
             with self.assertRaisesRegex(ValueError,'S5 presence'):InitializationTests().check_stages(missing)
@@ -249,7 +256,7 @@ class GroupTests(unittest.TestCase):
         InitializationTests().check_stages(self.stages(update_last=3.0,imu_time=tiny))
 
     def test_covariance_time_after_s5_out(self):
-        stages=self.stages();start=len(stages)-10
+        stages=self.stages();start=len(stages)-12
         # The first S5 moves time_update_last from 1 to 3. A second S4i at 3
         # must therefore omit S5/S6, even within the same group.
         repeated=stages[:start+8]+stages[start+2:start+4]+stages[start+8:]
@@ -273,7 +280,7 @@ class GroupTests(unittest.TestCase):
                         InitializationTests().check_stages(bad)
         self.assertEqual(checked,6)
         # Complete equality also distinguishes -0.0 from the computed +0.0.
-        zero=self.stages(update_last=3.0,imu_time=2.0);start=len(zero)-10
+        zero=self.stages(update_last=3.0,imu_time=2.0);start=len(zero)-12
         zero=zero[:start+4]+zero[start+8:];InitializationTests().check_stages(zero)
         i=next(i for i,x in enumerate(zero) if x[:2]==(9,2))
         payload=bytearray(zero[i][4]);struct.pack_into('<d',payload,0,-0.0);zero[i]=(*zero[i][:4],bytes(payload))
@@ -287,7 +294,7 @@ class GroupTests(unittest.TestCase):
 
     def test_nonfinite_fields(self):
         for s,k,p in group_payloads():
-            if k!=2 or s==8:continue
+            if k!=2 or s in (8,13):continue
             state_offset=54 if s==11 else 16
             for index in range(42):
                 bad=bytearray(p);struct.pack_into('<d',bad,state_offset+8*index,float('nan'))
@@ -835,13 +842,13 @@ class SourceTests(unittest.TestCase):
                        (4,1,1+extra,NONE,struct.pack('<IQ',1,tf.xxhash64(raw))),
                        (4,2,1+extra,NONE,struct.pack('<I',1)+raw+struct.pack('<III',1,1,0)),
                        (6,1,1+extra,NONE,binlet),(6,2,1+extra,NONE,bout),(7,1,1+extra,NONE,cin),(7,2,1+extra,NONE,cout)])
-        complete=[];first=True
+        complete=[];first=True;s7_start=0
         for item in body:
             complete.append(item)
             if item[:2]==(4,2):
                 # This fixture has one point per curvature group.
                 n=struct.unpack_from('<I',item[4])[0]
-                complete.extend(synthetic_groups(item[2],[1]*n,first));first=False
+                complete.extend(synthetic_groups(item[2],[1]*n,first,s7_start));first=False;s7_start+=n
         paths[0].write_bytes(StageTests().wire(stages+complete))
         plin=b'PLIOIN01'+struct.pack('<II',1,0)
         for kind,sec,nsec,message in imu_messages[:2]+[(3,0,500000000,lidar)]+imu_messages[2:]+[(3,0,500000000,lidar)]*(1+extra)+list(sources.plin(paths[1])):
@@ -1104,8 +1111,9 @@ class SourceTests(unittest.TestCase):
         summary=b''.join(struct.pack('<iiiI',*key,len(pids))+struct.pack('<'+'I'*len(pids),*pids) for key,pids in cells)
         added=[]
         for s,k,f,g,p in stages:
-            if s in range(8,13) and f==2:continue  # This frame now ends in S3c.
+            if s in range(8,14) and f==2:continue  # This frame now ends in S3c.
             if (s,k,f,g)==(8,1,3,0):p=b'\1'+p[1:]
+            if s==13 and k==1:p=struct.pack('<I',g)+p[4:]
             if (s,k)==(7,2):p=p[:16]+b'\0'
             added.append((s,k,f,g,p))
             if (s,k,f)==(4,2,2):
@@ -1138,7 +1146,8 @@ class SourceTests(unittest.TestCase):
                     # preserve format validity so the independent threshold wins.
                     j=next(j for j,x in enumerate(stages) if x[:3]==(4,2,2))
                     stages[j+1:j+1]=synthetic_groups(2,[1,1,1],True)
-                    stages=[(a,b,f,g,b'\0'+q[1:] if (a,b,f,g)==(8,1,3,0) else q) for a,b,f,g,q in stages]
+                    stages=[(a,b,f,g,b'\0'+q[1:] if (a,b,f,g)==(8,1,3,0) else
+                             struct.pack('<I',g+3)+q[4:] if (a,b,f)==(13,1,3) else q) for a,b,f,g,q in stages]
                 paths[0].write_bytes(StageTests().wire(stages))
                 with self.subTest(case=case):
                     with self.assertRaisesRegex(ValueError,message):sources.check(*paths)
@@ -1367,7 +1376,7 @@ def fixture_tests(path):
                             s,k,call,frame,g,n=struct.unpack('<BBIIII',tf.exact(f,18));p=tf.exact(f,n)
                             if s==255:break
                             records.append((s,k,p))
-                        for stage in range(1,13):self.assertGreaterEqual(sum(s==stage for s,k,p in records),1)
+                        for stage in range(1,14):self.assertGreaterEqual(sum(s==stage for s,k,p in records),1)
                         self.assertEqual([(s,k) for s,k,p in records if s==6],[(6,1),(6,2)])
                         # S3c OUTのnは直前のINから取る。
                         created=0;input_n=None
@@ -1382,10 +1391,15 @@ def fixture_tests(path):
                     self.assertGreaterEqual(int(match.group(1)),10)
             self.assertEqual((d/'full-no-thin/trace.bin').read_bytes(),(d/'full-repeat/trace.bin').read_bytes())
             def calls(path):
-                f=io.BytesIO(path.read_bytes());tf.read_header(f);found=[]
+                f=io.BytesIO(path.read_bytes());h=tf.read_header(f);found=[]
                 while True:
                     s,k,call,frame,g,n=struct.unpack('<BBIIII',tf.exact(f,18));p=tf.exact(f,n)
-                    if s in (6,9,10,11,12) and k==2:found.append((s,k,call,frame,g,p[-2:]))
+                    if s in (6,9,10,11,12,13) and k==2:
+                        if s==13 and h['mode']==0:
+                            details=tf.decode_payload(s,k,p,pending_n);flags=bytes([details['state_bad'],details['cov_bad']])
+                        else:flags=p[-2:]
+                        found.append((s,k,call,frame,g,flags))
+                    if s==13 and k==1:pending_n=tf.decode_payload(s,k,p)['n']
                     if s==255:return found,call
             self.assertEqual(calls(d/'full-thin/trace.bin'),calls(d/'divergence-thin/trace.bin'))
             self.assertEqual(calls(d/'full-no-thin/trace.bin'),calls(d/'divergence-no-thin/trace.bin'))
@@ -1414,6 +1428,15 @@ def fixture_tests(path):
                 elif (stage,kind)==(12,1):self.assertFalse(expected_s5)
             self.assertGreater(zero,0);self.assertGreater(positive,0)
 
+
+        def test_s7_observation_failure_fixtures(self):
+            results=[tf.decode_payload(13,2,(directory/f's7-failure-{i}.raw').read_bytes(),2) for i in range(4)]
+            self.assertEqual([tf.s7_failure(d['details']) for d in results],[1,2,3,3])
+            def reversed_failure(points):
+                if any(not p['fitted'] for p in points):return 1
+                if any(p['fitted'] and not p['plane'] for p in points):return 2
+                return 3
+            self.assertNotEqual([reversed_failure(d['details']) for d in results],[1,2,3,3])
 
         def test_stage_fixture(self):
             data=(directory/'stages.bin').read_bytes()
@@ -1531,7 +1554,7 @@ def fixture_tests(path):
     return FixtureTests
 
 def suite(fixtures=None):
-    classes=[HashTests,FormatTests,InputCutTests,WrapperTests,StageTests,ReviewFormatTests,SourceTests,InitializationTests,GroupTests]
+    classes=[HashTests,FormatTests,InputCutTests,WrapperTests,StageTests,ReviewFormatTests,SourceTests,InitializationTests,GroupTests,S7Tests]
     if fixtures is not None:
         classes.append(fixture_tests(fixtures))
     return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in classes)

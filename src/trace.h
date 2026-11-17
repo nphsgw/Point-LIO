@@ -100,6 +100,27 @@ template<class Map> Bytes map_summary_bytes(const Map& map) {
 template<class Map> uint64_t hash_map(const Map& map) {
     const auto b=map_summary_bytes(map);return xxhash64(b.data.data(),b.data.size());
 }
+// Observation-only outputs, populated only while full S7 tracing is active.
+struct S7Point {
+    PointType query{};
+    std::vector<uint32_t> near;
+    std::vector<double> distances;
+    bool has_next=false,has_outside=false,fitted=false,plane=false,accepted=false;
+    double next_distance=0,outside_distance=0;
+    std::array<float,4> pabcd{{0,0,0,0}};
+    float residual=0,pd2=0;
+};
+struct S7Observation { std::vector<S7Point> points; uint32_t effective=0; };
+void append_s7_point(Bytes& b,const S7Point& p);
+uint8_t s7_failure(const std::vector<S7Point>& points);
+class S7Thinning {
+public:
+    S7Thinning(uint32_t interval=64,uint32_t first=100):interval_(interval),first_(first) {}
+    bool select(uint32_t s7,bool first,bool last,bool valid,uint8_t branch,uint8_t failure);
+private:
+    uint32_t interval_,first_;
+    std::array<uint64_t,5> counts_{{0,0,0,0,0}};
+};
 struct Header {
     uint8_t mode=0, writer=0;
     bool dirty=false;
@@ -120,6 +141,7 @@ public:
     uint32_t last_rec() const { return last_rec_; }
     uint32_t next_frame();
     uint32_t next_s7();
+    S7Thinning& s7_thinning() { return thinning_; }
     void check_identifier(uint32_t value); // rec; NONE is never a valid input id
     void check_pid_insertion(uint32_t next_pid, uint64_t count); // before AddPoints
     uint32_t record(uint8_t stage,uint8_t kind,uint32_t frame,uint32_t grp,const Bytes& payload,bool emit=true);
@@ -127,6 +149,7 @@ public:
     [[noreturn]] void stop(uint8_t reason);
     void set_counters_for_test(uint32_t frame,uint32_t call,uint32_t s7);
 private:
+    S7Thinning thinning_;
     FILE* file_=nullptr;
     bool full_=true;
     uint32_t last_rec_=NONE;

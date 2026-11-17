@@ -58,4 +58,11 @@ void h_model_IMU_output(state_output &s, esekfom::dyn_share_modified<double> &ek
 
 void pointBodyToWorld(PointType const * const pi, PointType * const po);
 
+namespace trace {
+struct S7Observation;
+float plane_residual_max(const Eigen::Vector4f& plane,const PointVector& points);
+}
+// Set only during a full S7 trace; observation never supplies algorithm inputs.
+extern trace::S7Observation* trace_s7_observation;
+
 #endif
