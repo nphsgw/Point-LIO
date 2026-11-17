@@ -197,7 +197,7 @@ flowchart TD
 | [gates/2026-11-01-phase0-exit-phase1-cutoff.md](gates/2026-11-01-phase0-exit-phase1-cutoff.md) | 記録(ゲート) | フェーズ0の終了とフェーズ1の打ち切りの判断材料 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
-| [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code が subagent(`.claude/agents/` の4役割)に頼むときの依頼書と、改善の記録 |
+| [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code が subagent(`.claude/agents/` の5役割)に頼むときの依頼書と、改善の記録 |
 
 リポジトリ直下の README.md と Log/guide.md は上流(hku-mars/Point-LIO)のもので、このプロジェクトの文書ではない。
 
@@ -262,7 +262,7 @@ flowchart TD
 2. 検査スクリプトの結果を貼る
 3. 判定の基準(計画書の完了条件・終了条件)を1つずつ、根拠つきで「満たす/満たさない/判断が要る」に分ける
 4. 実績(前回のゲートから終わったもの)、見通し(残り・リスク。開始日・期限・期間の目安は管理しない)、判断待ちの一覧、台帳の滞留(仮説のままの日数)、持ち越した未検証事項を書く
-5. 文脈を持たない subagent(別セッション)に、下書きと関係する文書だけを渡してレビューさせ、指摘と対応を記録に残す
+5. 文脈を持たない subagent(別セッション)に、下書きと関係する文書だけを渡してレビューさせ、指摘と対応を記録に残す。あわせて下の「文書の監査」を行い、指摘と対応を同じ記録に残す
 6. 人が判定し、判定と日付を記録に書く。この文書の1節(ゲートの表とチェックリスト)を同じコミットで直す
 
 ### 軽い点検
@@ -272,3 +272,21 @@ flowchart TD
 - 検査スクリプトを走らせる
 - 2節の「人の判断を待っているもの」と、台帳の仮説の滞留を見直す
 - 最終更新の日付が7日より古ければ、1節を実態に合わせる
+- 下の「文書の監査」を行う
+
+### 文書の監査
+
+`doc-auditor`([定義](../.claude/agents/doc-auditor.md))に、観点を分けた3つの依頼を並列に出す。依頼書は [subagent-brief.md](../agents/handoff/subagent-brief.md) の形にする。
+
+| 依頼 | 観点 |
+| --- | --- |
+| 事実との一致 | コードとの一致、検証状態、危険な操作 |
+| 文書どうし | 文章どうしの一致、正本の一元化、重複・無駄、課題のライフサイクル、鮮度 |
+| 読み手 | 手順の漏れ、読者と置き場所、表記 |
+
+1. 監査は指摘を出すだけで、文書を直さない
+2. 人が、直す指摘を番号で選ぶ
+3. 選ばれた指摘のうち「要判断でない」ものは Claude Code が直す。「要判断」のものは人が決めてから直す
+4. 直したら検査スクリプトを走らせ、人の承認を得てコミットする
+
+表記の規則は前もって作らない。同じ揺れが2回以上指摘されたら、規則にするかを人が決める([ルールを足す条件](../agents/README.md)と同じ)。
