@@ -144,7 +144,7 @@ def initial_state_fields(path):
             require(key not in values,'duplicate mapping.extrinsic_est_en')
             require(value.lower() in ('true','false','yes','no','on','off'),'invalid mapping.extrinsic_est_en')
             values[key]=value.lower() in ('true','yes','on')
-        elif keys in (['mapping','extrinsic_R'],['mapping','extrinsic_T']):
+        elif keys in (['mapping','extrinsic_R'],['mapping','extrinsic_T'],['mapping','gravity']):
             require(key not in values,'duplicate mapping.'+key)
             if not value:values[key]=[];sequence=(indent,key)
             else:
@@ -158,9 +158,10 @@ def initial_state_fields(path):
     # x_ from state(); mapping_init only changes
     # offsets (src/laserMapping.cpp:328-336). Its << initializer is row-major,
     # matching MAT_FROM_ARRAY (include/common_lib.h:87), without normalization.
+    require('gravity' in values and len(values['gravity'])==3 and all(math.isfinite(x) for x in values['gravity']),'invalid or missing mapping.gravity')
     identity=[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0]
     fields={name:[0.0]*3 for name in ('pos','vel','omg','acc','bg','ba','offset_T_L_I')}
-    fields.update(rot=identity,offset_R_L_I=identity)
+    fields.update(rot=identity,offset_R_L_I=identity,gravity=values['gravity'])
     # src/parameters.cpp:99 defaults extrinsic_est_en to true; :119-120 reads R/T.
     if values.get('extrinsic_est_en',True):
         for key,count,field in [('extrinsic_R',9,'offset_R_L_I'),('extrinsic_T',3,'offset_T_L_I')]:
@@ -233,7 +234,11 @@ def check(trace_path,input_path,log_path,dump_path,frames_path,config_path):
             elif stage==2:
                 d=tf.decode_payload(stage,kind,p)
                 sync_need_init=d['need_init'];init_out=None
-                if d['first']:gravity_wire=p[26:34];gravity_vector_wire=p[34:58]
+                if d['first']:
+                    gravity_wire=p[26:34];gravity_vector_wire=p[34:58]
+                    require(gravity_vector_wire==initial_fields['gravity'],f'S1b gravity vector frame={frame}')
+                    x,y,z=struct.unpack('<3d',initial_fields['gravity'])
+                    require(gravity_wire==struct.pack('<d',math.sqrt(x*x+y*y+z*z)),f'S1b gravity norm frame={frame}')
                 if d['added']:
                     require(d['added_first'] in imu_ids,f'S1b added_first IMU frame={frame}')
                     start=imu_ids.index(d['added_first']);added=imu_ids[start:start+d['added']]
