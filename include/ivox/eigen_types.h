@@ -5,6 +5,8 @@
 #ifndef FASTER_LIO_EIGEN_TYPES_H
 #define FASTER_LIO_EIGEN_TYPES_H
 
+#include <cstdint>
+
 #include <Eigen/Core>
 #include <Eigen/Dense>
 #include <Eigen/Geometry>
@@ -66,13 +68,22 @@ inline bool less_vec<3>::operator()(const Eigen::Matrix<int, 3, 1>& v1, const Ei
 /// @see Optimized Spatial Hashing for Collision Detection of Deformable Objects, Matthias Teschner et. al., VMV 2003
 template <>
 inline size_t hash_vec<2>::operator()(const Eigen::Matrix<int, 2, 1>& v) const {
-    return size_t(((v[0]) * 73856093) ^ ((v[1]) * 471943)) % 10000000;
+    const std::uint32_t hash = (std::uint32_t(v[0]) * std::uint32_t(73856093)) ^
+                               (std::uint32_t(v[1]) * std::uint32_t(471943));
+    // BL-018: avoid signed multiplication UB while preserving the original int wraparound.
+    // Removing int32_t changes the hash value by losing sign extension to size_t.
+    return size_t(std::int32_t(hash)) % 10000000;
 }
 
 /// vec 3 hash
 template <>
 inline size_t hash_vec<3>::operator()(const Eigen::Matrix<int, 3, 1>& v) const {
-    return size_t(((v[0]) * 73856093) ^ ((v[1]) * 471943) ^ ((v[2]) * 83492791)) % 10000000;
+    const std::uint32_t hash = (std::uint32_t(v[0]) * std::uint32_t(73856093)) ^
+                               (std::uint32_t(v[1]) * std::uint32_t(471943)) ^
+                               (std::uint32_t(v[2]) * std::uint32_t(83492791));
+    // BL-018: avoid signed multiplication UB while preserving the original int wraparound.
+    // Removing int32_t changes the hash value by losing sign extension to size_t.
+    return size_t(std::int32_t(hash)) % 10000000;
 }
 
 // constexpr auto less_vec2i = [](const Vec2i& v1, const Vec2i& v2) {
