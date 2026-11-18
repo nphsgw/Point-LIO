@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-11-18(トレースのプランから実施記録を分けた時点)
+最終更新: 2026-11-18(台帳の BL-018 の修正を反映した時点)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -62,7 +62,7 @@
 - [ ] 台帳のすべての項目に状態と分類がある
 - [x] 再現済みのものに決定が記録されている([bug-ledger.md](bug-ledger.md))
 - [ ] 終了条件: 計画書の手段の表を一通り実行した
-  - [ ] ASan/UBSan/MSan で開発用データを実行(ASan+UBSan(`float-cast-overflow` を追加)で開発用の2本を `pointlio_offline` で実行した(`00d366c`、2026-11-17、各1回)。BL-015・BL-018 を再現し、ASan の報告はなかった。記録は台帳の BL-015 の行。ROS 経路と MSan は未実行)
+  - [ ] ASan/UBSan/MSan で開発用データを実行(ASan+UBSan(`float-cast-overflow` を追加)で開発用の2本を `pointlio_offline` で実行した(`00d366c`、2026-11-17、各1回)。BL-015・BL-018 を再現し、ASan の報告はなかった。両方を直した後の `c4db749` では、UBSan と ASan の報告は0件。記録は台帳の BL-015・BL-018 の行。ROS 経路と MSan は未実行)
   - [ ] TSan
   - [ ] clang-tidy / cppcheck
   - [x] 手動 + LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)
@@ -86,7 +86,7 @@
 2. ハーネスの差分の別セッションレビュー([ros-free-harness.md](../agents/plans/ros-free-harness.md) の手順6)
 3. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 4. 入力の生成器(合成・摂動・ファズ)と、サニタイザ・TSan での実行
-5. 台帳: BL-002 の再現の試みと、BL-006・BL-018 の B での修正
+5. 台帳: BL-002 の再現の試みと、BL-006 の B での修正
 6. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
 ### 人の判断を待っているもの
