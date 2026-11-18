@@ -14,6 +14,7 @@
 #include "mapping_core.h"
 #include "point_order.h"
 #include <malloc.h>
+#include <cerrno>
 // #include <cv_bridge/cv_bridge.h>
 // #include "matplotlibcpp.h"
 // #include <ros/console.h>
@@ -360,6 +361,12 @@ void open_debug_logs()
     /*** debug record ***/
     string pos_log_dir = root_dir + "/Log/pos_log.txt";
     fp = fopen(pos_log_dir.c_str(),"w");
+    if (fp == NULL)
+    {
+        fprintf(stderr, "Warning: cannot open %s: %s; disabling runtime_pos_log (pos_log, mat_out and timing output)\n",
+                pos_log_dir.c_str(), strerror(errno));
+        runtime_pos_log = false;
+    }
     open_file();
 }
 

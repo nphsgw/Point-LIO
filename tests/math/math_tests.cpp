@@ -7,15 +7,19 @@
 #include <cstdint>
 #include <cfenv>
 #include <cstring>
+#include <cstdlib>
 #include <limits>
 #include <malloc.h>
 #include <random>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "Estimator.h"
 #include "mapping_core.h"
 #include "point_order.h"
 
 void publish_frame_world(MappingOutput &out);
+extern std::string root_dir;
 
 namespace {
 
@@ -454,6 +458,60 @@ TEST(CloudRegistered, PaddingIsZero)
                 ++checked_padding;
             }
     EXPECT_GT(checked_padding, 0u);
+}
+
+// 台帳 BL-006: pos_log.txt を開けないときだけ位置ログを無効にする。
+// open_file() は ROOT_DIR/Log/ を開く。tests/math/run_math_tests.sh が
+// リポジトリを読み取り専用でマウントする前提で、ソースツリーへの書き込みは起きない。
+class DebugLogs : public ::testing::Test {
+protected:
+    std::string saved_root = root_dir;
+    bool saved_pos_log = runtime_pos_log;
+    char temp_dir[64] = "/tmp/pointlio-debug-logs.XXXXXX";
+    bool created = false;
+
+    void SetUp() override
+    {
+        ASSERT_NE(mkdtemp(temp_dir), nullptr);
+        created = true;
+    }
+
+    void TearDown() override
+    {
+        fout_out.close();
+        fout_imu_pbp.close();
+        root_dir = saved_root;
+        runtime_pos_log = saved_pos_log;
+        if (created) {
+            const std::string log_dir = std::string(temp_dir) + "/Log";
+            EXPECT_EQ(unlink((log_dir + "/pos_log.txt").c_str()), 0);
+            EXPECT_EQ(rmdir(log_dir.c_str()), 0);
+            EXPECT_EQ(rmdir(temp_dir), 0);
+        }
+    }
+};
+
+TEST_F(DebugLogs, UnwritableLogDirDisablesPosLog)
+{
+    root_dir = std::string(temp_dir) + "/missing";
+    runtime_pos_log = true;
+    open_debug_logs();
+    EXPECT_FALSE(runtime_pos_log);
+    // このケースでは Log/ もファイルも作られない。
+    EXPECT_EQ(rmdir(temp_dir), 0);
+    created = false;
+}
+
+TEST_F(DebugLogs, WritableLogDirKeepsPosLog)
+{
+    root_dir = temp_dir;
+    ASSERT_EQ(mkdir((root_dir + "/Log").c_str(), 0700), 0);
+    runtime_pos_log = true;
+    open_debug_logs();
+    EXPECT_TRUE(runtime_pos_log);
+    struct stat info;
+    ASSERT_EQ(stat((root_dir + "/Log/pos_log.txt").c_str(), &info), 0);
+    EXPECT_TRUE(S_ISREG(info.st_mode));
 }
 
 // --- iVox の近傍探索 ---
