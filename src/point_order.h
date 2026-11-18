@@ -46,7 +46,8 @@ inline void sort_by_time_and_remap(PointCloudXYZI& cloud, std::vector<uint32_t>&
 }
 
 // pcl::VoxelGrid(PCL 1.10、voxel_grid.hpp)の applyFilter を写し、ボクセルの添字のソートを
-// std::stable_sort に替え(BL-007)、空の入力では格子を計算せずに抜ける分岐を足した(BL-015)もの。
+// std::stable_sort に替え(BL-007)、空の入力(BL-015)と最小が最大より大きい場合(BL-029)に
+// 格子を計算せずに抜ける分岐を足したもの。
 // 同じボクセルの点は入力の順に並び、その順に足す。ほかの処理は元のまま
 // 元のコード: Copyright (c) 2010-2011, Willow Garage, Inc. / 2012-, Open Perception, Inc. BSD ライセンス
 template <typename PointT>
@@ -98,6 +99,15 @@ protected:
                                      min_p, max_p, this->filter_limit_negative_);
         else
             pcl::getMinMax3D<PointT>(*input, *this->indices_, min_p, max_p);
+
+        // BL-029: 非有限の点だけでは getMinMax3D が初期値(最小 FLT_MAX、最大 -FLT_MAX)を返す。
+        // 格子の計算で ±inf を整数に変換する未定義の動作を避け、もとの出力と同じ空の出力を返す
+        if (min_p[0] > max_p[0] || min_p[1] > max_p[1] || min_p[2] > max_p[2])
+        {
+            output.width = 0;
+            output.points.clear();
+            return;
+        }
 
         const Eigen::Array4f &inv = this->inverse_leaf_size_;
         std::int64_t dx = static_cast<std::int64_t>((max_p[0] - min_p[0]) * inv[0]) + 1;

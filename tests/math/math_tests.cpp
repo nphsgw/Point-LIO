@@ -836,4 +836,68 @@ TEST(PointOrder, EmptyInputComputesNoGrid)
     EXPECT_TRUE(assignment.empty());
 }
 
+// BL-029: 非有限の点だけでは getMinMax3D が初期値のまま返る。格子の計算をしないことを確かめる。
+TEST(PointOrder, AllNonFiniteInputComputesNoGrid)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<std::vector<float>> cases{{nan}, {nan, nan, nan}, {inf, inf}, {-inf, -inf}, {inf, -inf}};
+    size_t checked = 0;
+    for (const auto& values : cases)
+    {
+        SCOPED_TRACE(checked);
+        PointCloudXYZI::Ptr cloud(new PointCloudXYZI);
+        for (float value : values)
+        {
+            PointType point;
+            point.x = point.y = point.z = value;
+            cloud->push_back(point);
+        }
+        cloud->is_dense = false;
+        StableVoxelGrid<PointType> filter;
+        filter.setLeafSize(0.5f, 0.5f, 0.5f);
+        filter.setInputCloud(cloud);
+        std::vector<uint32_t> assignment{7};
+        filter.set_assignment_output(&assignment);
+        PointCloudXYZI out;
+        out.push_back(PointType());
+        std::feclearexcept(FE_ALL_EXCEPT);
+        filter.filter(out);
+        const int raised = std::fetestexcept(FE_INVALID | FE_OVERFLOW);
+        EXPECT_EQ(raised & FE_INVALID, 0);
+        EXPECT_EQ(raised & FE_OVERFLOW, 0);
+        EXPECT_EQ(out.size(), 0u);
+        EXPECT_EQ(out.width, 0u);
+        EXPECT_EQ(out.height, 1u);
+        EXPECT_EQ(assignment, std::vector<uint32_t>(cloud->size(), UINT32_MAX));
+        ++checked;
+    }
+    EXPECT_EQ(checked, 5u);
+}
+
+TEST(PointOrder, NonFiniteAndFiniteInputKeepsFinitePoint)
+{
+    PointCloudXYZI::Ptr cloud(new PointCloudXYZI);
+    PointType point;
+    point.x = point.y = point.z = std::numeric_limits<float>::quiet_NaN();
+    cloud->push_back(point);
+    point.x = 1.0f;
+    point.y = 2.0f;
+    point.z = 3.0f;
+    cloud->push_back(point);
+    cloud->is_dense = false;
+    StableVoxelGrid<PointType> filter;
+    filter.setLeafSize(0.5f, 0.5f, 0.5f);
+    filter.setInputCloud(cloud);
+    std::vector<uint32_t> assignment{7};
+    filter.set_assignment_output(&assignment);
+    PointCloudXYZI out;
+    filter.filter(out);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_FLOAT_EQ(out[0].x, point.x);
+    EXPECT_FLOAT_EQ(out[0].y, point.y);
+    EXPECT_FLOAT_EQ(out[0].z, point.z);
+    EXPECT_EQ(assignment, (std::vector<uint32_t>{UINT32_MAX, 0}));
+}
+
 }  // namespace
