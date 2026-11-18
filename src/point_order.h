@@ -45,8 +45,9 @@ inline void sort_by_time_and_remap(PointCloudXYZI& cloud, std::vector<uint32_t>&
     for (auto& a:assignment) if (a!=UINT32_MAX) a=inverse[a];
 }
 
-// pcl::VoxelGrid(PCL 1.10、voxel_grid.hpp)の applyFilter を写し、ボクセルの添字のソートだけを
-// std::stable_sort に替えたもの。同じボクセルの点は入力の順に並び、その順に足す。ほかの処理は元のまま
+// pcl::VoxelGrid(PCL 1.10、voxel_grid.hpp)の applyFilter を写し、ボクセルの添字のソートを
+// std::stable_sort に替え(BL-007)、空の入力では格子を計算せずに抜ける分岐を足した(BL-015)もの。
+// 同じボクセルの点は入力の順に並び、その順に足す。ほかの処理は元のまま
 // 元のコード: Copyright (c) 2010-2011, Willow Garage, Inc. / 2012-, Open Perception, Inc. BSD ライセンス
 template <typename PointT>
 class StableVoxelGrid : public pcl::VoxelGrid<PointT>
