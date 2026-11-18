@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cfenv>
 #include <cstring>
 #include <limits>
 #include <malloc.h>
@@ -751,6 +752,30 @@ TEST(PointOrder, VoxelGridMatchesPclExceptOrder)
         }
     }
     EXPECT_EQ(checked, 20 * 4);
+}
+
+// 台帳 BL-015: 空の入力でも getMinMax3D の初期値(最小 FLT_MAX、最大 -FLT_MAX)から格子の幅を計算し、
+// -FLT_MAX - FLT_MAX のあふれ(FE_OVERFLOW)と、-inf から整数への変換(未定義の動作。x86-64 では FE_INVALID)が起きる。
+// 出力は修正の前後とも空なので、浮動小数点の例外フラグで、その計算をしないことを確かめる
+TEST(PointOrder, EmptyInputComputesNoGrid)
+{
+    PointCloudXYZI::Ptr cloud(new PointCloudXYZI);
+    StableVoxelGrid<PointType> filter;
+    filter.setLeafSize(0.5f, 0.5f, 0.5f);
+    filter.setInputCloud(cloud);
+    std::vector<uint32_t> assignment{7, 7};
+    filter.set_assignment_output(&assignment);
+    PointCloudXYZI out;
+    out.push_back(PointType());
+    std::feclearexcept(FE_ALL_EXCEPT);
+    filter.filter(out);
+    const int raised = std::fetestexcept(FE_INVALID | FE_OVERFLOW);
+    EXPECT_EQ(raised & FE_INVALID, 0);
+    EXPECT_EQ(raised & FE_OVERFLOW, 0);
+    EXPECT_EQ(out.size(), 0u);
+    EXPECT_EQ(out.width, 0u);
+    EXPECT_EQ(out.height, 1u);
+    EXPECT_TRUE(assignment.empty());
 }
 
 }  // namespace

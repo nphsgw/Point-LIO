@@ -81,6 +81,15 @@ protected:
         output.height = 1;
         output.is_dense = true;
 
+        // BL-015: 元は空の入力でも getMinMax3D の初期値(±FLT_MAX)から格子の幅を計算し、
+        // ±inf を整数に変換していた(未定義の動作)。そのときの出力も空なので、出力は変わらない
+        if (this->indices_->empty())
+        {
+            output.width = 0;
+            output.points.clear();
+            return;
+        }
+
         Eigen::Vector4f min_p, max_p;
         if (!this->filter_field_name_.empty())
             pcl::getMinMax3D<PointT>(input, *this->indices_, this->filter_field_name_,
