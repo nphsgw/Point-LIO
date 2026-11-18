@@ -27,4 +27,4 @@ paths:
 
 ## ビルド設定の確認
 
-C++ 側の `CMakeLists.txt` はビルドタイプを `Debug` に設定しつつ、`CMAKE_CXX_FLAGS` に `-O3` を指定している。実際に有効な最適化フラグは、ビルドログで確認してから性能比較に使う(要確認)。
+C++ 側の `CMakeLists.txt` はビルドタイプを `Debug` に設定しつつ、`CMAKE_CXX_FLAGS` に `-O3` を指定している。実際に有効な最適化フラグは `-O3 -g`(`-march`・`-ffast-math` なし)で、V0 のビルドで確認済み([fp-order-sensitivity.md](../../docs/fp-order-sensitivity.md))。性能比較に使うビルドでは、`-DCMAKE_VERBOSE_MAKEFILE=ON` を付けたビルドログのコンパイラのコマンド行で、改めて確かめる。
