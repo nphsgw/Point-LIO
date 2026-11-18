@@ -47,7 +47,7 @@ inline void sort_by_time_and_remap(PointCloudXYZI& cloud, std::vector<uint32_t>&
 
 // pcl::VoxelGrid(PCL 1.10、voxel_grid.hpp)の applyFilter を写し、ボクセルの添字のソートを
 // std::stable_sort に替え(BL-007)、空の入力(BL-015)と最小が最大より大きい場合(BL-029)に
-// 格子を計算せずに抜ける分岐を足したもの。
+// 格子を計算せずに抜ける分岐と、is_dense によらず非有限の点を飛ばす処理(BL-031)を足したもの。
 // 同じボクセルの点は入力の順に並び、その順に足す。ほかの処理は元のまま
 // 元のコード: Copyright (c) 2010-2011, Willow Garage, Inc. / 2012-, Open Perception, Inc. BSD ライセンス
 template <typename PointT>
@@ -98,9 +98,23 @@ protected:
                                      static_cast<float>(this->filter_limit_min_), static_cast<float>(this->filter_limit_max_),
                                      min_p, max_p, this->filter_limit_negative_);
         else
-            pcl::getMinMax3D<PointT>(*input, *this->indices_, min_p, max_p);
+        {
+            // BL-031: is_dense が真でも非有限の点がありうる。PCL の非 dense 分岐と同じ計算で
+            // 点ごと飛ばし、格子の計算で NaN・±inf を整数に変換する未定義の動作を避ける
+            min_p.setConstant(std::numeric_limits<float>::max());
+            max_p.setConstant(-std::numeric_limits<float>::max());
+            for (const int &index : *this->indices_)
+            {
+                const PointT &p = input->points[index];
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                    continue;
+                pcl::Array4fMapConst pt = p.getArray4fMap();
+                min_p = min_p.array().min(pt);
+                max_p = max_p.array().max(pt);
+            }
+        }
 
-        // BL-029: 非有限の点だけでは getMinMax3D が初期値(最小 FLT_MAX、最大 -FLT_MAX)を返す。
+        // BL-029: 非有限の点だけでは最小・最大の計算が初期値(最小 FLT_MAX、最大 -FLT_MAX)のまま返る。
         // 格子の計算で ±inf を整数に変換する未定義の動作を避け、もとの出力と同じ空の出力を返す
         if (min_p[0] > max_p[0] || min_p[1] > max_p[1] || min_p[2] > max_p[2])
         {
@@ -146,9 +160,11 @@ protected:
         for (std::vector<int>::const_iterator it = this->indices_->begin(); it != this->indices_->end(); ++it)
         {
             const PointT &p = input->points[*it];
-            if (!input->is_dense)
-                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
-                    continue;
+            // BL-031: 添字の計算と出力でも、is_dense によらず非有限の点を飛ばす
+            // filter_field_name の経路とも共有する。その経路で変わるのは、修正前に非有限の値を
+            // 整数に変換していた(未定義の動作の)入力だけ
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                continue;
 
             if (!this->filter_field_name_.empty())
             {

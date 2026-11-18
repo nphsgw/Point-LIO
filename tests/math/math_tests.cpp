@@ -900,4 +900,81 @@ TEST(PointOrder, NonFiniteAndFiniteInputKeepsFinitePoint)
     EXPECT_EQ(assignment, (std::vector<uint32_t>{UINT32_MAX, 0}));
 }
 
+// BL-031: is_dense が真でも非有限の点を格子の計算にも出力にも使わない。
+TEST(PointOrder, DenseFlagWithNonFiniteInputSkipsNonFinite)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    struct Coordinates { float x, y, z; };
+    struct Case
+    {
+        std::vector<Coordinates> values;
+        bool has_finite;
+    };
+    // has_finite が真なら、非有限の点の後に有限の点を1つ加える。
+    const std::vector<Case> cases{
+        {{{nan, nan, nan}}, false},
+        {{{nan, nan, nan}, {nan, nan, nan}, {nan, nan, nan}}, false},
+        {{{inf, inf, inf}, {inf, inf, inf}}, false},
+        {{{-inf, -inf, -inf}, {-inf, -inf, -inf}}, false},
+        {{{inf, inf, inf}, {-inf, -inf, -inf}}, false},
+        {{{nan, nan, nan}}, true},
+        {{{inf, inf, inf}, {-inf, -inf, -inf}}, true},
+        {{{1.0f, nan, 3.0f}, {1.0f, 2.0f, inf}}, false},
+        {{{1.0f, nan, 3.0f}, {1.0f, 2.0f, inf}}, true}};
+    size_t checked = 0;
+    for (const auto& test_case : cases)
+    {
+        SCOPED_TRACE(checked);
+        const bool has_finite = test_case.has_finite;
+        PointCloudXYZI::Ptr cloud(new PointCloudXYZI);
+        for (const auto& value : test_case.values)
+        {
+            PointType point;
+            point.x = value.x;
+            point.y = value.y;
+            point.z = value.z;
+            cloud->push_back(point);
+        }
+        PointType finite;
+        finite.x = 1.0f;
+        finite.y = 2.0f;
+        finite.z = 3.0f;
+        finite.intensity = 4.0f;
+        finite.curvature = 5.0f;
+        finite.normal_x = 1.0f;
+        finite.normal_y = 0.0f;
+        finite.normal_z = 0.0f;
+        if (has_finite) cloud->push_back(finite);
+        cloud->is_dense = true;
+        StableVoxelGrid<PointType> filter;
+        filter.setLeafSize(0.5f, 0.5f, 0.5f);
+        filter.setInputCloud(cloud);
+        std::vector<uint32_t> assignment{7};
+        filter.set_assignment_output(&assignment);
+        PointCloudXYZI out;
+        out.push_back(PointType());
+        std::feclearexcept(FE_ALL_EXCEPT);
+        filter.filter(out);
+        const int raised = std::fetestexcept(FE_INVALID | FE_OVERFLOW);
+        EXPECT_EQ(raised & FE_INVALID, 0);
+        EXPECT_EQ(raised & FE_OVERFLOW, 0);
+        EXPECT_EQ(out.size(), has_finite ? 1u : 0u);
+        EXPECT_EQ(out.width, has_finite ? 1u : 0u);
+        EXPECT_EQ(out.height, 1u);
+        if (has_finite && out.size() == 1)
+        {
+            EXPECT_TRUE(std::isfinite(out[0].x));
+            EXPECT_TRUE(std::isfinite(out[0].y));
+            EXPECT_TRUE(std::isfinite(out[0].z));
+            expect_same_bits(out[0], finite, 0);
+        }
+        std::vector<uint32_t> expected(cloud->size(), UINT32_MAX);
+        if (has_finite) expected.back() = 0;
+        EXPECT_EQ(assignment, expected);
+        ++checked;
+    }
+    EXPECT_EQ(checked, 9u);
+}
+
 }  // namespace
