@@ -17,6 +17,7 @@
 #include "Estimator.h"
 #include "mapping_core.h"
 #include "point_order.h"
+#include "trace.h"
 
 void publish_frame_world(MappingOutput &out);
 extern std::string root_dir;
@@ -975,6 +976,44 @@ TEST(PointOrder, DenseFlagWithNonFiniteInputSkipsNonFinite)
         ++checked;
     }
     EXPECT_EQ(checked, 9u);
+}
+
+TEST(TraceS8, ActualInsertionIndicesEvictionsAndPidOverflow)
+{
+    const auto saved_map=ivox_;
+    const auto saved_points=*feats_down_world;
+    const auto saved_near=Nearest_Points;
+    const double saved_filter=filter_size_map_min;
+    IVoxType::Options options;options.resolution_=1;options.capacity_=2;
+    ivox_=std::make_shared<IVoxType>(options);filter_size_map_min=1;
+    auto point=[](float x,float y,float z){PointType p{};p.x=x;p.y=y;p.z=z;return p;};
+    feats_down_world->points={point(.25,.25,.25),point(1.25,.25,.25),
+                              point(2.25,.25,.25),point(3.25,.25,.25),point(4.25,.25,.25)};
+    // Empty near inserts; same-cell near suppresses; an outside near inserts.
+    // Exactly .5 from center is outside the strict comparison and also inserts.
+    Nearest_Points={{},{point(1.5,.5,.5)},{point(9,.5,.5)},
+                    {point(3,.5,.5)},{point(4.5,.5,.5)}};
+    std::vector<uint32_t> indices;trace::EvictedCells evicted;
+    MapIncremental(&indices,&evicted);
+    EXPECT_EQ(indices,std::vector<uint32_t>({0,2,3}));EXPECT_EQ(ivox_->next_pid(),3u);
+    ASSERT_EQ(evicted.size(),2u);
+    EXPECT_EQ(evicted[0].first,Eigen::Vector3i(0,0,0));EXPECT_EQ(evicted[0].second,1u);
+    EXPECT_EQ(evicted[1].first,Eigen::Vector3i(2,0,0));EXPECT_EQ(evicted[1].second,1u);
+    // A no-insertion call retains the next pid and has no eviction.
+    Nearest_Points={{point(.5,.5,.5)},{point(1.5,.5,.5)},{point(2.5,.5,.5)},
+                    {point(3.5,.5,.5)},{point(4.5,.5,.5)}};
+    indices.clear();evicted.clear();MapIncremental(&indices,&evicted);
+    EXPECT_TRUE(indices.empty());EXPECT_TRUE(evicted.empty());EXPECT_EQ(ivox_->next_pid(),3u);
+    // The production call must check before AddPoints can wrap pid.
+    const std::string path="/tmp/pointlio-step7-pid-"+std::to_string(getpid())+".bin";
+    trace::Header h;h.commit=std::string(40,'a');h.compiler="test";
+    h.image="sha256:"+std::string(64,'b');h.threads="1";h.cpu="test";
+    h.config_sha256=h.input_sha256=std::string(64,'c');
+    g_trace.reset(new trace::Writer(path,h));ivox_->set_next_pid_for_test(trace::NONE);
+    Nearest_Points[0].clear();
+    EXPECT_THROW(MapIncremental(&indices,&evicted),trace::RangeError);
+    EXPECT_EQ(ivox_->next_pid(),trace::NONE);g_trace.reset();std::remove(path.c_str());
+    ivox_=saved_map;*feats_down_world=saved_points;Nearest_Points=saved_near;filter_size_map_min=saved_filter;
 }
 
 }  // namespace

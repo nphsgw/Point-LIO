@@ -17,6 +17,10 @@ extern PointCloudXYZI::Ptr feats_down_body; //(new PointCloudXYZI());
 extern PointCloudXYZI::Ptr feats_down_world; //(new PointCloudXYZI());
 extern std::vector<V3D> pbody_list;
 extern std::vector<PointVector> Nearest_Points; 
+// Identity metadata for Nearest_Points, populated only by full trace searches.
+namespace trace { struct Bytes; }
+extern std::vector<std::vector<uint32_t>> trace_nearest_pids;
+extern std::vector<trace::Bytes> trace_nearest_values;
 extern std::shared_ptr<IVoxType> ivox_;                    // localmap in ivox
 extern std::vector<float> pointSearchSqDis;
 extern bool point_selected_surf[100000]; // = {0};

@@ -109,6 +109,8 @@ int main(int argc, char **argv)
                 throw std::runtime_error("trace requires imu_en=true");
             if (use_imu_as_input)
                 throw std::runtime_error("trace requires use_imu_as_input=false");
+            if (publish_odometry_without_downsample)
+                throw std::runtime_error("trace requires publish_odometry_without_downsample=false");
             if (lidar_type != AVIA && lidar_type != OUST64)
                 throw std::runtime_error("trace requires lidar_type=AVIA or OUST64");
         }

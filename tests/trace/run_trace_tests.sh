@@ -22,13 +22,13 @@ docker run --rm -e TRACE_TEST_DIR=/out -v "$repo":/ws/src/point_lio:ro -v "$inpu
         --trace-input-sha256 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd)
   # Change one setting at a time in copies. Trace-disabled execution continues
   # to use the original configuration checks; only traced runs reject these.
-  for setting in space_down_sample imu_en use_imu_as_input lidar_type; do
+  for setting in space_down_sample imu_en use_imu_as_input lidar_type publish_odometry_without_downsample; do
     dir=/out/config-$setting;mkdir "$dir"
     python3 -B - "$config" "$dir/config.yaml" "$setting" <<"PYCONFIG"
 import sys,re
 from pathlib import Path
 source,dest,key=sys.argv[1:]
-value={"space_down_sample":"false","imu_en":"false","use_imu_as_input":"true","lidar_type":"2"}[key]
+value={"space_down_sample":"false","imu_en":"false","use_imu_as_input":"true","lidar_type":"2","publish_odometry_without_downsample":"true"}[key]
 text,count=re.subn(r"(?m)^( *"+key+r":) .*",r"\g<1> "+value,Path(source).read_text())
 assert count==1
 Path(dest).write_text(text)
@@ -44,6 +44,7 @@ PYCONFIG
       imu_en) message="trace requires imu_en=true";;
       use_imu_as_input) message="trace requires use_imu_as_input=false";;
       lidar_type) message="trace requires lidar_type=AVIA or OUST64";;
+      publish_odometry_without_downsample) message="trace requires publish_odometry_without_downsample=false";;
     esac
     grep -Fq "$message" "$dir/run.log"
     python3 -B - "$dir/trace.bin" <<"PYUNFINISHED"
@@ -55,7 +56,7 @@ with open(sys.argv[1],"rb") as f:
     # Rejection occurs immediately after reading parameters, before records.
     assert f.read()==b"", "unsupported configuration wrote trace records or terminal"
 PYUNFINISHED
-    if [ "$setting" = space_down_sample ]; then
+    if [ "$setting" = space_down_sample ] || [ "$setting" = publish_odometry_without_downsample ]; then
       mkdir "$dir/off"
       OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin "$dir/config.yaml" "$dir/off" > "$dir/off/run.log" 2>&1
     fi
@@ -187,6 +188,28 @@ PYMAPCONFIG
   success=("${args[@]}");success[2]=/out/map20000-full/trace.bin
   OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/map20000.yaml /out/map20000-full "${success[@]}" --trace-no-thin --dump-params /out/map20000-full/params.txt > /out/map20000-full/run.log 2>&1
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/map20000-off/$file /out/map20000-full/$file; done
+  # A coarse voxel size leaves at most four Avia octants: S8 must record
+  # called=false without an OUT, while keeping all ordinary outputs identical.
+  python3 -B - "$config" /out/coarse.yaml <<"PYCOARSE"
+import re,sys
+from pathlib import Path
+text,count=re.subn(r"(?m)^filter_size_surf: .*", "filter_size_surf: 1000000",Path(sys.argv[1]).read_text())
+assert count==1
+Path(sys.argv[2]).write_text(text)
+PYCOARSE
+  for name in coarse-off coarse-full coarse-divergence; do
+    mkdir /out/$name;success=()
+    if [ "$name" != coarse-off ]; then
+      success=("${args[@]}");success[2]=/out/$name/trace.bin;success+=(--trace-no-thin)
+      if [ "$name" = coarse-divergence ]; then success[1]=divergence; fi
+    fi
+    OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/coarse.yaml /out/$name "${success[@]}" --dump-params /out/$name/params.txt > /out/$name/run.log 2>&1
+  done
+  for name in coarse-full coarse-divergence; do
+    for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/coarse-off/$file /out/$name/$file; done
+  done
+  # Preserve the tested binary for reproducible full-data checks without a rebuild.
+  cp "$bin" /out/pointlio_offline
   args[2]=/dev/full
   set +e
   OMP_NUM_THREADS=1 "$bin" /missing /missing /out "${args[@]}"
@@ -197,12 +220,12 @@ PYMAPCONFIG
 '
 
 # The standalone suite must assemble exactly the tests that need no C++ output.
-python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 74 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
+python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 89 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
 # Explicitly requested, missing fixture directories/files must fail rather than skip.
 mkdir "$out/empty-fixtures"
 for fixtures in "$out/missing-fixtures" "$out/empty-fixtures"; do
   set +e
-  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 81 > "$out/missing-fixtures.log" 2>&1
+  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 96 > "$out/missing-fixtures.log" 2>&1
   rc=$?
   set -e
   test "$rc" = 1
@@ -268,5 +291,5 @@ with open(sys.argv[1],"rb") as f:
             d=tf.decode_payload(stage,kind,p);key=(d["type"],d["result"]);counts[key]=counts.get(key,0)+1
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
-python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 81
+python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 96
 echo "trace tests: $out"

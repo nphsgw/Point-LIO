@@ -9,6 +9,8 @@ PointCloudXYZI::Ptr feats_down_body(new PointCloudXYZI(10000, 1));
 PointCloudXYZI::Ptr feats_down_world(new PointCloudXYZI(10000, 1));
 std::vector<V3D> pbody_list;
 std::vector<PointVector> Nearest_Points; 
+std::vector<std::vector<uint32_t>> trace_nearest_pids;
+std::vector<trace::Bytes> trace_nearest_values;
 std::shared_ptr<IVoxType> ivox_ = nullptr;                    // localmap in ivox
 std::vector<float> pointSearchSqDis(NUM_MATCH_POINTS);
 bool   point_selected_surf[100000] = {0};
@@ -257,6 +259,10 @@ void h_model_output(state_output &s, Eigen::Matrix3d cov_p, Eigen::Matrix3d cov_
                     &trace_point->near,&trace_point->distances,&outside);
                 trace_point->has_next=next.node!=nullptr;trace_point->next_distance=next.dist;
                 trace_point->has_outside=outside!=std::numeric_limits<double>::infinity();trace_point->outside_distance=outside;
+                trace_nearest_pids.resize(feats_down_body->size());trace_nearest_values.resize(feats_down_body->size());
+                trace_nearest_pids[idx+j+1]=trace_point->near;
+                auto& values=trace_nearest_values[idx+j+1];values.data.clear();
+                for(const auto& p:points_near)values.PW(p);
             } else ivox_->GetClosestPoint(point_world_j, points_near, NUM_MATCH_POINTS); //
 			
 			if ((points_near.size() < NUM_MATCH_POINTS)) // || pointSearchSqDis[NUM_MATCH_POINTS - 1] > 5)

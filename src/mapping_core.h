@@ -49,6 +49,9 @@ bool predict_cov_to_imu();
 void predict_state_to_group();
 // S7: 更新後の組の点を変換
 void transform_group_points();
+// S8: optional insertion identities and eviction observations; algorithm unchanged.
+void MapIncremental(std::vector<uint32_t>* inserted=nullptr,
+                    std::vector<std::pair<Eigen::Vector3i,uint32_t>>* evicted=nullptr);
 // 予測の Q と初期共分散 P を読み出す
 const Eigen::Matrix<double, 30, 30> &get_Q_output();
 const Eigen::Matrix<double, 30, 30> &get_P_init_output();
