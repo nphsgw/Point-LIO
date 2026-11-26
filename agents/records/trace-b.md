@@ -247,3 +247,27 @@ Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。�
   - 両 bag の完全な記録の決定性、J2 の自己整合、間引きの間隔 64・最初の 100 件の妥当性は手順8で確かめる。
   - 自動テストの合成の入力は avia だけ。ROS の経路の T8(手順17で走らせる)。
 - 起票候補だったもの(閉じた): `include/ivox/ivox3d.h` の `InsertPoint(point,pid)` と `KNNPointByCondition` の5つ目の引数は、`IVoxNodePhc` の宣言にない。2026-11-18 に `e3ad26d` で `IVOX_NODE_TYPE_PHC` を定義して `pointlio_offline` をビルドし、終了1を確かめた(error 5件: この2つのほか、`IVoxNodePhc::DistPoint` に `pid` がない、`src/trace.h:96` の `trace::hash_map` が参照する `pids` が `IVoxNodePhc` にない)。定義しなければ終了0。台帳の [BL-012](../../docs/bug-ledger.md) の決定の欄が「定義するとビルドできない」と既知にしているので、新しくは起票しない。`trace.h` の `pids` の参照は、トレースで増えた PHC に未対応の箇所。
+
+## 手順7の実施記録(2026-11-27)
+
+Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。実装は `e1864f1`。完全な記録に S9(EV)と S8 の IN・OUT を書く。発散の検査の記録では S9 は `call` だけを進め、S8 は呼んだときの OUT の2バイトを書く。この手順は Claude Code の指示書なしに Codex が実装し、Codex 自身の subagent のレビュー(必須2件・推奨1件を直した後、再レビューで必須なし)を経てから、Claude Code が R1〜R4 を行った。R1 の範囲はプラン3.1節の置き場所を基準にした。
+
+- 決めたこと: プランの10節の「手順7」(S9 を書く位置と出所、Shoemake の分岐、`publish_odometry_without_downsample` の拒否、S8 の挿入添字・退避セルの出力先と `pid` の上限、近傍 `pid` と実際の `Nearest_Points` の突き合わせ、検証器と `check_s8_s9.py` の検査、合成 PLIN の長さ、S8 の単体テストの置き場所、突き合わせの失敗の終了コード)。
+- 手順6から引き継いだ6項目を行った: 組の数と末尾の段階の順、`publish_odometry_without_downsample` の拒否(保留の間にほかの記録が呼ばれたら止める検査は、設定を拒むことで経路がなくなったので入れていない)、`s7_cases.py` の S9 を EV に直す、`h_model_output` の配線の解析的なケース(`s7_model_cases.inc`)、共分散を記録しない S7 の存在、残りの負例の文言。
+- 合成の PLIN: avia の先頭 LiDAR 15件で、S9 と呼んだ S8 が各11件、間引く完全な記録で共分散を記録しない S7 が6,545件。長さはこの15件で確定した(仮の値から変えていない)。
+- 検証(Claude Code が実行。イメージ ID は手順0と同じ `sha256:4ffccd04…`、`OMP_NUM_THREADS=1`):
+  - R1: 変更は `src/` 7ファイル、`tests/trace/` 9ファイル(新規 `check_s8_s9.py`・`s8_s9_cases.py`)、`tests/math/math_tests.cpp`。`include/`・`CMakeLists.txt` は変えていない。HEAD は `0c05a52` のまま。bag・PLIN の SHA256 は評価データの文書と一致。
+  - Red: 実装のファイル(`src/` と `tests/trace/trace_format.py`)だけを退避すると、`python3 -B tests/trace/test_trace_format.py` は80件中で失敗2・エラー5(S8・S9 の復号、末尾の順、照合の道具)。
+  - 完了条件1: レビューの時点の差分を写した worktree で、両 bag のトレースを無効・完全・発散の検査の3通りを `eval/run_offline.sh` と `tests/trace/run_trace.sh` で実行し、18通りの比較すべてで5つの出力が `4187b0a`(`bl031-post-4187b0a`。手順0の基準ともバイト一致)とバイト一致した。差し戻しはテストだけを変えたので、取り直していない。
+  - 記録の決定性: 両 bag の発散の検査の記録が、先頭を除いて Codex の2回の実行(`trace-step7-2026-11-23/validation/runs`)とバイト一致した。先頭の違いは CPU の名前だけで、Codex の実データの実行は `run_trace.sh` を通さずに引数を手で渡していた(`AMD Ryzen 7 7700X` と `AMD Ryzen 7 7700X 8-Core Processor`)。判定には Claude Code の `run_trace.sh` の実行を使う。
+  - 形式の検証と出力との照合: 両 bag の完全な記録と発散の検査の記録が `trace_format.py check` で終了0。`check_s8_s9.py` は、S9・呼んだ S8 が avia 各487件、ouster 各1,985件で終了0(呼ばない S8 は0件)。完全な記録は avia 1,056,762,560 バイト、ouster 9,325,740,648 バイト。発散の検査の記録は avia 16,621,203 バイト、ouster 191,237,403 バイト。
+  - 単体・結合: 最終版で `tests/trace/run_trace_tests.sh` が終了0(C++ 27件、Python 単独89件・固定ファイルつき96件)。`run_math_tests.sh`(30件)、`ub_tests` 3件、`run_math_golden.sh check`(13項目)、`run_cpp_tests.sh`(T5・T6・T13)、`check_docs.py` も通過。
+- レビュー(R3 は文脈を持たない subagent。1回。利用上限で一度止まり、同じ subagent を再開した):
+  - 必須0件、推奨1件、軽微5件。推奨は、検証器の「S8 の呼んだか・点の数とフレームの点の数」の検査を守るテストがないこと。Claude Code が検査を外した写しで80件が通ることを確かめた。差し戻し1回で、Codex が負例9件(この検査の3件、識別子と二重の S8 IN の5件、`check_s8_s9.py` の `called` の1件)を足した。各検査を外すと対応する負例が落ちることを、Codex が確かめ、推奨の検査は Claude Code も確かめた。差し戻しの差分はテストだけで、R3 の2回目はかけていない。
+  - 軽微4・5(S8 の単体テストの置き場所、突き合わせの失敗の終了コード)はコードを変えず、プランの10節に書いた。
+  - 書き換えた既存のテスト(軽微6。`testing.md` は既存のテストの書き換えを禁じており例外の規定はないが、理由を示して人の承認を得て書き換えた): S9・S8 の記録が必須になり、正常なフレームの末尾で欠ける記録を検証器が拒むようになったので、`test_trace_format.py` の合成の記録(Group・S7・Source など)の末尾に S9・S8 を足し、末尾から切る件数を合わせた(-12 から -14、-2 から -4)。`s7_cases.py` の S9・S8 の正例を EV と実際のペイロードにした(S9 の種別は手順6の引き継ぎ)。R3 は、同じ不正を同じ文言で検出しており、弱めた箇所はないと判断した。`run_trace_tests.sh` はテストの件数の期待値。
+- 未検証・既知の事項:
+  - 完全な記録の S8 の OUT ごとに地図の全体をたどって要約のハッシュを求める(仕様どおり)。完全な記録の実行時間への影響は測っていない。
+  - 両 bag の完全な記録の決定性と J2 全体は手順8で確かめる。再実行は手順10〜13、ROS の経路の T8 は手順17。
+  - 自動テストの合成の入力は avia だけ。
+- 証拠: `~/data/slamrun-runs/trace-step7-review/`(Claude Code の実行、差し戻しの指示書 `codex-fix1.md` と Codex の報告、変異のログ)、`~/data/slamrun-runs/trace-step7-2026-11-23/`(Codex の実装時の記録。`validation/README.md` に不採用の試行を区別してある)、`~/data/slamrun-runs/review-trace-step7/review.md`(R3)。
