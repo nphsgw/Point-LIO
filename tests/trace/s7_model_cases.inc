@@ -83,3 +83,33 @@ TEST(S7, PlaneResidualMaximumPropagatesNaN) {
     }
     EXPECT_EQ(trace::plane_residual_max(plane,points),7.0f);
 }
+
+TEST(S7, ObservationWiringHasIndependentExpectedValues) {
+    IVoxType::Options options;options.resolution_=20;
+    ivox_.reset(new IVoxType(options));
+    auto point=[](float x,float y,float z){PointType p{};p.x=x;p.y=y;p.z=z;return p;};
+    // Exactly representable distances; first five define z=1. The sixth is
+    // the next candidate, the seventh is outside the radius (distance^2=36).
+    ivox_->AddPoints({point(0,0,1),point(.5,0,1),point(0,.5,1),
+                      point(-.5,0,1),point(0,-.5,1),point(1,0,1),point(6,0,1)});
+    Lidar_R_wrt_IMU.setIdentity();Lidar_T_wrt_IMU.setZero();kf_output.x_=state_output();
+    Nearest_Points.resize(1);feats_down_body->resize(1);feats_down_world->resize(1);
+    pbody_list.resize(1);crossmat_list.resize(1);crossmat_list[0].setZero();
+    idx=-1;k=0;time_seq={1};feats_down_body->points[0]=point(0,0,1);pbody_list[0]=V3D(0,0,1);
+    trace::S7Observation observed;trace_s7_observation=&observed;
+    esekfom::dyn_share_modified<double> data;data.valid=true;
+    h_model_output(kf_output.x_,M3D::Identity(),M3D::Identity(),data);trace_s7_observation=nullptr;
+    ASSERT_EQ(observed.points.size(),1u);const auto& p=observed.points[0];
+    EXPECT_EQ(p.near,std::vector<uint32_t>({0,1,2,3,4}));
+    EXPECT_EQ(p.distances,std::vector<double>({0,.25,.25,.25,.25}));
+    EXPECT_TRUE(p.has_next);EXPECT_EQ(p.next_distance,1);
+    EXPECT_TRUE(p.has_outside);EXPECT_EQ(p.outside_distance,36);
+    EXPECT_TRUE(p.fitted);EXPECT_TRUE(p.plane);EXPECT_TRUE(p.accepted);
+    EXPECT_FLOAT_EQ(p.pabcd[0],0);EXPECT_FLOAT_EQ(p.pabcd[1],0);
+    EXPECT_FLOAT_EQ(p.pabcd[2],-1);EXPECT_FLOAT_EQ(p.pabcd[3],1);
+    // The specified residual uses the fitted f32 plane, whose normalization
+    // need not yield exactly -1. All query/neighbor z values are exactly 1;
+    // x/y coefficients above are zero, so both residuals reduce to this sum.
+    const float residual=std::fabs(p.pabcd[2]+p.pabcd[3]);
+    EXPECT_EQ(p.pd2,residual);EXPECT_EQ(p.residual,residual);EXPECT_EQ(observed.effective,1u);
+}

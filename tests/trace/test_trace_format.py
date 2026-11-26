@@ -13,6 +13,7 @@ import contextlib
 import make_trace_inputs as inputs
 import trace_format as tf
 from s7_cases import S7Tests, pair as s7_pair
+from s8_s9_cases import S8S9Tests
 import check_trace_sources as sources
 
 # https://github.com/Cyan4973/xxHash/blob/v0.8.2/tests/sanity_test_vectors.h
@@ -93,14 +94,21 @@ def synthetic_groups(frame,times,first,s7_start=0):
             if stage==13:payload=s7_pair(s7_start+group,idx,group,(0,)*count,True,group==0)[kind-1]
             result.append((stage,kind,frame,group,payload))
         idx+=count;first=False
-    return result
+    return result+frame_tail(frame,sum(times))
+
+def frame_tail(frame,n=1):
+    from s8_s9_cases import S9
+    if n>4:
+        return [(14,3,frame,NONE,S9),(15,1,frame,NONE,struct.pack('<BIQQ',1,n,0,0)),
+                (15,2,frame,NONE,struct.pack('<IIIQ',0,0,0,0))]
+    return [(14,3,frame,NONE,S9),(15,1,frame,NONE,b'\0')]
 
 class GroupTests(unittest.TestCase):
     def stages(self,update_last=1.0,imu_time=3.0):
         base=InitializationTests().stages()
         rec=lidar_receptions(4)[-2:]
         sync=struct.pack('<IIddBBI4I',3,3,4,4.01,0,0,0,NONE,NONE,NONE,0)
-        return base+rec+[(2,3,3,NONE,sync)]+ReviewFormatTests().pair(3)+[(s,k,3,0,p) for s,k,p in group_payloads(update_last,imu_time)]
+        return base+rec+[(2,3,3,NONE,sync)]+ReviewFormatTests().pair(3)+[(s,k,3,0,p) for s,k,p in group_payloads(update_last,imu_time)]+frame_tail(3)
 
     def payload_cases(self):
         # Independent wire values from specification 4.1/4.3; no C++ output.
@@ -168,7 +176,7 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(checked,6)
 
     def two_groups(self):
-        stages=self.stages();start=len(stages)-12
+        stages=self.stages()[:-2];start=len(stages)-12
         pair=ReviewFormatTests().pair(3,times=(2,1),assignment=(0,1,2),points=((1,2,3,4,5),(6,7,8,9,5),(11,12,13,14,10)))
         stages[start-2:start]=pair
         for j in (start+10,start+11):
@@ -179,11 +187,11 @@ class GroupTests(unittest.TestCase):
                 payload=bytearray(payload);struct.pack_into('<Bii',payload,0,0,1,1);payload=bytes(payload)
             if stage==13:payload=s7_pair(1,1,1,(0,),True,False)[kind-1]
             second.append((stage,kind,frame,1,payload))
-        return stages+second
+        return stages+second+frame_tail(3)
 
     def test_group_count_at_frame_end(self):
         stages=self.two_groups();InitializationTests().check_stages(stages)
-        for label,bad in [('last group',stages[:-12]),('all groups',stages[:-24])]:
+        for label,bad in [('last group',stages[:-14]),('all groups',stages[:-26])]:
             for boundary in ('terminal','reception'):
                 with self.subTest(missing=label,boundary=boundary):
                     if boundary=='reception':bad_wire=bad+[(1,3,NONE,NONE,struct.pack('<IBB',4,0,1))]
@@ -212,12 +220,12 @@ class GroupTests(unittest.TestCase):
 
     def test_group_order_and_identifiers(self):
         stages=self.stages();InitializationTests().check_stages(stages)
-        start=len(stages)-12
+        start=len(stages)-14
         for i in range(10):
             with self.subTest(missing=i):
                 # Removing a whole optional S5/S6 pair is checked separately below.
                 with self.assertRaises(ValueError):InitializationTests().check_stages(stages[:start+i]+stages[start+i+1:])
-        for i in range(start,len(stages)):
+        for i in range(start,len(stages)-2):
             for f,g in [(NONE,0),(2,0),(3,NONE),(3,1)]:
                 bad=stages.copy();s,k,_,_,p=bad[i];bad[i]=(s,k,f,g,p)
                 with self.subTest(position=i,frame=f,grp=g):
@@ -235,7 +243,7 @@ class GroupTests(unittest.TestCase):
         with self.assertRaises(ValueError):InitializationTests().check_stages(bad)
 
     def test_s5_presence_from_covariance_time(self):
-        positive=self.stages();start=len(positive)-12
+        positive=self.stages();start=len(positive)-14
         missing=positive[:start+4]+positive[start+8:]
         with self.subTest(case='positive dt missing S5/S6'):
             with self.assertRaisesRegex(ValueError,'S5 presence'):InitializationTests().check_stages(missing)
@@ -256,7 +264,7 @@ class GroupTests(unittest.TestCase):
         InitializationTests().check_stages(self.stages(update_last=3.0,imu_time=tiny))
 
     def test_covariance_time_after_s5_out(self):
-        stages=self.stages();start=len(stages)-12
+        stages=self.stages();start=len(stages)-14
         # The first S5 moves time_update_last from 1 to 3. A second S4i at 3
         # must therefore omit S5/S6, even within the same group.
         repeated=stages[:start+8]+stages[start+2:start+4]+stages[start+8:]
@@ -280,7 +288,7 @@ class GroupTests(unittest.TestCase):
                         InitializationTests().check_stages(bad)
         self.assertEqual(checked,6)
         # Complete equality also distinguishes -0.0 from the computed +0.0.
-        zero=self.stages(update_last=3.0,imu_time=2.0);start=len(zero)-12
+        zero=self.stages(update_last=3.0,imu_time=2.0);start=len(zero)-14
         zero=zero[:start+4]+zero[start+8:];InitializationTests().check_stages(zero)
         i=next(i for i,x in enumerate(zero) if x[:2]==(9,2))
         payload=bytearray(zero[i][4]);struct.pack_into('<d',payload,0,-0.0);zero[i]=(*zero[i][:4],bytes(payload))
@@ -478,7 +486,7 @@ class InitializationTests(unittest.TestCase):
                    (1,3,NONE,NONE,struct.pack('<IBB',3,1,0))]
         sync=struct.pack('<IIddBBI4I',3,3,4,4.01,0,0,0,NONE,NONE,NONE,0)
         next_frame=reception+[(2,3,3,NONE,sync)]+ReviewFormatTests().pair(3)
-        self.check_stages(stages+next_frame+[(s,k,3,0,p) for s,k,p in group_payloads()])
+        self.check_stages(stages+next_frame+[(s,k,3,0,p) for s,k,p in group_payloads()]+frame_tail(3))
         # 次の受信の後はフレーム外なので、組の段階は不正。
         for stage in range(8,13):
             with self.assertRaisesRegex(ValueError,'outside frame'):
@@ -1111,7 +1119,7 @@ class SourceTests(unittest.TestCase):
         summary=b''.join(struct.pack('<iiiI',*key,len(pids))+struct.pack('<'+'I'*len(pids),*pids) for key,pids in cells)
         added=[]
         for s,k,f,g,p in stages:
-            if s in range(8,14) and f==2:continue  # This frame now ends in S3c.
+            if s in range(8,16) and f==2:continue  # This frame now ends in S3c.
             if (s,k,f,g)==(8,1,3,0):p=b'\1'+p[1:]
             if s==13 and k==1:p=struct.pack('<I',g)+p[4:]
             if (s,k)==(7,2):p=p[:16]+b'\0'
@@ -1376,7 +1384,11 @@ def fixture_tests(path):
                             s,k,call,frame,g,n=struct.unpack('<BBIIII',tf.exact(f,18));p=tf.exact(f,n)
                             if s==255:break
                             records.append((s,k,p))
-                        for stage in range(1,14):self.assertGreaterEqual(sum(s==stage for s,k,p in records),1)
+                        for stage in range(1,16):self.assertGreaterEqual(sum(s==stage for s,k,p in records),1)
+                        import check_s8_s9
+                        outputs,updates,_,unselected=check_s8_s9.check(d/name/'trace.bin',d/name/'odom.bin')
+                        self.assertGreaterEqual(outputs,10);self.assertGreaterEqual(updates,10)
+                        if name=='full-thin':self.assertGreater(unselected,0)
                         self.assertEqual([(s,k) for s,k,p in records if s==6],[(6,1),(6,2)])
                         # S3c OUTのnは直前のINから取る。
                         created=0;input_n=None
@@ -1404,6 +1416,12 @@ def fixture_tests(path):
             self.assertEqual(calls(d/'full-thin/trace.bin'),calls(d/'divergence-thin/trace.bin'))
             self.assertEqual(calls(d/'full-no-thin/trace.bin'),calls(d/'divergence-no-thin/trace.bin'))
             self.assertEqual(calls(d/'repeated-full/trace.bin'),calls(d/'repeated-divergence/trace.bin'))
+            self.assertEqual(calls(d/'coarse-full/trace.bin'),calls(d/'coarse-divergence/trace.bin'))
+            for mode in ('full','divergence'):
+                with (d/f'coarse-{mode}'/'trace.bin').open('rb') as f:tf.check(f)
+            import check_s8_s9
+            outputs,updates,not_called,_=check_s8_s9.check(d/'coarse-full/trace.bin',d/'coarse-full/odom.bin')
+            self.assertGreater(outputs,0);self.assertEqual(updates,0);self.assertEqual(not_called,outputs)
             tf.check(io.BytesIO((d/'repeated-full/trace.bin').read_bytes()))
             tf.check(io.BytesIO((d/'repeated-divergence/trace.bin').read_bytes()))
             zero=0;positive=0;update_last=None;pending_imu=None;expected_s5=False;before=None
@@ -1554,7 +1572,7 @@ def fixture_tests(path):
     return FixtureTests
 
 def suite(fixtures=None):
-    classes=[HashTests,FormatTests,InputCutTests,WrapperTests,StageTests,ReviewFormatTests,SourceTests,InitializationTests,GroupTests,S7Tests]
+    classes=[HashTests,FormatTests,InputCutTests,WrapperTests,StageTests,ReviewFormatTests,SourceTests,InitializationTests,GroupTests,S7Tests,S8S9Tests]
     if fixtures is not None:
         classes.append(fixture_tests(fixtures))
     return unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in classes)

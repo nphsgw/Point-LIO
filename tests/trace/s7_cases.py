@@ -72,9 +72,9 @@ class S7Tests(unittest.TestCase):
                     for pos in range(len(p)):
                         with self.assertRaises(ValueError,msg=f'S7/{kind} missing byte {pos}'):
                             tf.decode_payload(13,kind,p[:pos]+p[pos+1:],4)
-                    with self.assertRaises(ValueError):tf.decode_payload(13,kind,p+b'\0',4)
-        with self.assertRaises(ValueError):tf.decode_payload(13,2,pout)
-        with self.assertRaises(ValueError):tf.decode_payload(13,3,b'')
+                    with self.assertRaisesRegex(ValueError,'surplus stage payload'):tf.decode_payload(13,kind,p+b'\0',4)
+        with self.assertRaisesRegex(ValueError,'S7 OUT without IN'):tf.decode_payload(13,2,pout)
+        with self.assertRaisesRegex(ValueError,'S7 kind'):tf.decode_payload(13,3,b'')
 
     def test_empty_conditionals_and_hashes(self):
         pin,pout=pair(levels=(0,))
@@ -150,6 +150,8 @@ class S7Tests(unittest.TestCase):
                 stages.append((s,k,3,seq,p))
             pin,pout=pair(seq,idx,seq,group,selected,seq==0)
             stages.extend([(13,1,3,seq,pin),(13,2,3,seq,pout)]);idx+=len(group)
+        from test_trace_format import frame_tail
+        stages+=frame_tail(3,sum(map(len,groups)))
         h=header()[:-8]+struct.pack('<II',interval,100)
         return h+b''.join(record(s,k,i,f,g,p) for i,(s,k,f,g,p) in enumerate(stages))+record(call=len(stages),payload=struct.pack('<BI',0,len(stages)))
 
@@ -258,15 +260,16 @@ class S7Tests(unittest.TestCase):
             bad=list(stages);p=bytearray(bad[position][4]);struct.pack_into('<'+fmt,p,offset,value);bad[position]=(*bad[position][:4],bytes(p))
             with self.subTest(position=position,offset=offset):
                 with self.assertRaisesRegex(ValueError,message):check(bad)
-        with self.assertRaisesRegex(ValueError,'incomplete group stage order'):check(stages[:-2])
+        with self.assertRaisesRegex(ValueError,'incomplete group stage order'):check(stages[:-4])
         bad=stages[:i-2]+stages[i:]+stages[i-2:i]
         with self.assertRaisesRegex(ValueError,'S7 must immediately follow S4g'):check(bad)
         for time in (4.0,5.0):
             bad=list(stages);j=next(j for j,x in enumerate(bad) if x[:2]==(9,1));p=bytearray(bad[j][4]);struct.pack_into('<d',p,28,time);bad[j]=(*bad[j][:4],bytes(p))
             with self.assertRaisesRegex(ValueError,'S4i.*time'):check(bad)
         # Frame stages after complete groups must not report S5 presence.
-        for stage in (14,15):
-            bad=stages+[(stage,1,3,0xffffffff,b'')]
-            check(bad)
+        from s8_s9_cases import S9
+        stages=stages[:-2]
+        check(stages+[(14,3,3,0xffffffff,S9),(15,1,3,0xffffffff,b'\0')])
+        for stage,kind,payload in ((14,3,S9),(15,1,b'\0')):
             with self.assertRaisesRegex(ValueError,'frame stage before group completed'):
-                check(stages[:-2]+[(stage,1,3,0xffffffff,b'')])
+                check(stages[:-2]+[(stage,kind,3,0xffffffff,payload)])

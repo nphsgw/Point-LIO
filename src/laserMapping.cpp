@@ -120,7 +120,7 @@ void pointBodyLidarToIMU(PointType const * const pi, PointType * const po)
     po->intensity = pi->intensity;
 }
 
-void MapIncremental() {
+void MapIncremental(std::vector<uint32_t>* inserted,trace::EvictedCells* evicted) {
     PointVector points_to_add;
     int cur_pts = feats_down_world->size();
     points_to_add.reserve(cur_pts);
@@ -145,12 +145,15 @@ void MapIncremental() {
             }
             if (need_add) {
                 points_to_add.emplace_back(point_world);
+                if(inserted)inserted->push_back(i);
             }
         } else {
             points_to_add.emplace_back(point_world);
+            if(inserted)inserted->push_back(i);
         }
     }
-    ivox_->AddPoints(points_to_add);
+    if(g_trace)g_trace->check_pid_insertion(ivox_->next_pid(),points_to_add.size());
+    ivox_->AddPoints(points_to_add,evicted);
 }
 
 void publish_init_map(MappingOutput & out)
@@ -286,6 +289,10 @@ void publish_odometry(MappingOutput & out)
         odomAftMapped.header.stamp = ros::Time().fromSec(lidar_end_time);
     }
     set_posestamp(odomAftMapped.pose.pose);
+
+    if(g_trace)g_trace->record(14,3,g_trace->last_frame(),trace::NONE,
+        g_trace->full()?trace::payload_s9(kf_output.x_,lidar_end_time,
+            odomAftMapped.header.stamp.sec,odomAftMapped.header.stamp.nsec,odomAftMapped.pose.pose):trace::Bytes{},g_trace->full());
 
     out.odometry(odomAftMapped);
 }
@@ -1227,7 +1234,23 @@ void process_measures(MappingOutput &out)
             /*** add the feature points to map ***/
             t3 = omp_get_wtime();
             
-            if(feats_down_size > 4)
+            if(g_trace) {
+                const bool called=feats_down_size>4,full=g_trace->full();
+                trace::Bytes in;
+                if(full) {
+                    in=trace::payload_s8_in(called,feats_down_world->points,Nearest_Points,
+                        trace_nearest_pids,trace_nearest_values);
+                }
+                g_trace->record(15,1,g_trace->last_frame(),trace::NONE,in,full);
+                if(called) {
+                    std::vector<uint32_t> inserted;trace::EvictedCells evicted;
+                    const auto first=ivox_->next_pid();
+                    MapIncremental(full?&inserted:nullptr,full?&evicted:nullptr);
+                    g_trace->record(15,2,g_trace->last_frame(),trace::NONE,
+                        full?trace::payload_s8_out(inserted,first,evicted,trace::hash_map(*ivox_)):trace::Bytes{},full);
+                }
+            }
+            else if(feats_down_size > 4)
             {
                 MapIncremental();
             }

@@ -4,6 +4,35 @@
 
 std::unique_ptr<trace::Writer> g_trace;
 namespace trace {
+Bytes payload_s9(const state_output& s,double time,uint32_t sec,uint32_t nsec,const geometry_msgs::Pose& pose) {
+    Bytes b;b.H(hash_state(s));b.f64(time);b.u32(sec);b.u32(nsec);
+    b.f64(pose.position.x);b.f64(pose.position.y);b.f64(pose.position.z);
+    b.f64(pose.orientation.x);b.f64(pose.orientation.y);b.f64(pose.orientation.z);b.f64(pose.orientation.w);
+    // Eigen's Shoemake branch, including its strict comparisons and tie order.
+    const M3D r=s.rot;uint8_t branch=0;
+    if(!(r.trace()>0)) {int i=0;if(r(1,1)>r(0,0))i=1;if(r(2,2)>r(i,i))i=2;branch=i+1;}
+    b.u8(branch);return b;
+}
+Bytes payload_s8_in(bool called,const PointVector& points,const std::vector<PointVector>& actual_near,
+                    const std::vector<std::vector<uint32_t>>& pids,const std::vector<Bytes>& near_values) {
+    Bytes b;b.B(called);
+    if(called){
+        if(actual_near.size()!=points.size() || pids.size()!=points.size() || near_values.size()!=points.size())
+            throw std::runtime_error("S8 neighbor identity size mismatch");
+        for(size_t i=0;i<actual_near.size();++i) {
+            Bytes values;for(const auto& p:actual_near[i])values.PW(p);
+            if(pids[i].size()!=actual_near[i].size() || values.data!=near_values[i].data)
+                throw std::runtime_error("S8 neighbor identity values mismatch");
+        }
+        b.u32(points.size());b.H(hash_points(points,true));b.H(hash_near(pids));
+    }
+    return b;
+}
+Bytes payload_s8_out(const std::vector<uint32_t>& indices,uint32_t first_pid,const EvictedCells& evicted,uint64_t summary) {
+    Bytes b;b.u32(indices.size());for(auto i:indices)b.u32(i);b.u32(first_pid);
+    b.u32(evicted.size());for(const auto& c:evicted)b.CELL({{c.first[0],c.first[1],c.first[2]}},c.second);
+    b.H(summary);return b;
+}
 namespace {
 constexpr uint64_t P1=11400714785074694791ULL, P2=14029467366897019727ULL,
     P3=1609587929392839161ULL, P4=9650029242287828579ULL, P5=2870177450012600261ULL;

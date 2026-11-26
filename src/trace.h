@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
+#include <geometry_msgs/Pose.h>
 
 namespace trace {
 constexpr uint32_t NONE = 0xffffffffu;
@@ -86,6 +87,10 @@ template<class M> Bytes payload_prediction_out(double dt,double last,const state
     Bytes b;if(full){b.f64(dt);b.f64(last);}append_state_cov(b,s,cov,full,covariance);return b;
 }
 using EvictedCells=std::vector<std::pair<Eigen::Vector3i,uint32_t>>;
+Bytes payload_s9(const state_output& s,double time,uint32_t sec,uint32_t nsec,const geometry_msgs::Pose& pose);
+Bytes payload_s8_in(bool called,const PointVector& points,const std::vector<PointVector>& actual_near,
+                    const std::vector<std::vector<uint32_t>>& pids,const std::vector<Bytes>& near_values);
+Bytes payload_s8_out(const std::vector<uint32_t>& indices,uint32_t first_pid,const EvictedCells& evicted,uint64_t summary);
 Bytes payload_s3c_in(const state_output& s,const PointCloudXYZI& points,uint32_t accumulated);
 Bytes payload_s3c_out(const PointCloudXYZI& points,bool created,uint32_t first_pid,uint32_t inserted,
                       const EvictedCells& evicted,uint64_t summary);

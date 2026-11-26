@@ -9,6 +9,46 @@
 #include <csignal>
 #include <sys/resource.h>
 using namespace trace;
+TEST(Stages, OutputAndMapPayloads) {
+    state_output s;s.rot=M3D::Identity();s.pos=V3D(1,2,3);
+    geometry_msgs::Pose pose;pose.position.x=1;pose.position.y=2;pose.position.z=3;
+    pose.orientation.w=1;
+    auto b=payload_s9(s,12.25,12,250000000,pose);
+    EXPECT_EQ(b.data.size(),81u);
+    Bytes expected;expected.H(hash_state(s));expected.f64(12.25);expected.u32(12);expected.u32(250000000);
+    for(double x:{1.,2.,3.,0.,0.,0.,1.})expected.f64(x);
+    expected.u8(0);EXPECT_EQ(b.data,expected.data);
+    for(int axis=0;axis<3;++axis) {
+        M3D r=-M3D::Identity();r(axis,axis)=1;s.rot=r;
+        EXPECT_EQ(payload_s9(s,0,0,0,pose).data.back(),axis+1);
+    }
+    M3D r;r<<0,0,1,1,0,0,0,1,0;s.rot=r; // trace==0, equal diagonal maxima
+    EXPECT_EQ(payload_s9(s,0,0,0,pose).data.back(),1);
+    r<<-1,0,0,0,0,1,0,1,0;s.rot=r; // tie between diagonal 1 and 2
+    EXPECT_EQ(payload_s9(s,0,0,0,pose).data.back(),2);
+    EXPECT_EQ(payload_s8_in(false,{},{},{},{}).data,std::vector<uint8_t>({0}));
+    PointVector points(5);for(auto& p:points)p=PointType{};
+    const std::vector<std::vector<uint32_t>> ids={{1,2},{},{3},{4},{}};
+    std::vector<PointVector> actual(5);std::vector<Bytes> values(5);
+    for(size_t i=0;i<5;++i)for(auto id:ids[i]) {
+        PointType p{};p.x=id;p.y=2*id;p.z=3*id;p.intensity=id+1;
+        actual[i].push_back(p);values[i].PW(p);
+    }
+    auto in=payload_s8_in(true,points,actual,ids,values);
+    expected.data.clear();expected.B(true);expected.u32(5);expected.H(hash_points(points,true));
+    expected.H(hash_near({{1,2},{},{3},{4},{}}));EXPECT_EQ(in.data,expected.data);
+    auto broken=actual;broken[0][0].x+=1;
+    EXPECT_THROW(payload_s8_in(true,points,broken,ids,values),std::runtime_error);
+    broken=actual;std::swap(broken[0][0],broken[0][1]);
+    EXPECT_THROW(payload_s8_in(true,points,broken,ids,values),std::runtime_error);
+    broken=actual;broken[1].push_back(PointType{});
+    EXPECT_THROW(payload_s8_in(true,points,broken,ids,values),std::runtime_error);
+    broken.pop_back();EXPECT_THROW(payload_s8_in(true,points,broken,ids,values),std::runtime_error);
+    EvictedCells cells={{{-1,2,-3},7}};
+    auto out=payload_s8_out({0,2,4},31,cells,29);
+    expected.data.clear();for(uint32_t x:{3,0,2,4,31,1})expected.u32(x);
+    expected.CELL({{-1,2,-3}},7);expected.H(29);EXPECT_EQ(out.data,expected.data);
+}
 namespace {
 std::string dir() { const char* p = std::getenv("TRACE_TEST_DIR"); if (!p) throw std::runtime_error("TRACE_TEST_DIR required"); return p; }
 Header header() {

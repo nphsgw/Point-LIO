@@ -10,6 +10,8 @@ import struct
 import sys
 
 NONE = 0xffffffff
+_PW_FORMAT = '4f'
+PW_SIZE = struct.calcsize('<' + _PW_FORMAT)
 MASK = (1 << 64)-1
 P1, P2, P3, P4, P5 = (11400714785074694791, 14029467366897019727,
                       1609587929392839161, 9650029242287828579, 2870177450012600261)
@@ -60,7 +62,7 @@ class Canonical:
     def Z(self):
         n=self.unpack('I')[0]; return [self.unpack('d')[0] for _ in range(n)]
     def PL(self): return list(self.unpack('5f'))
-    def PW(self): return list(self.unpack('4f'))
+    def PW(self): return list(self.unpack(_PW_FORMAT))
     def NEAR(self):
         n=self.unpack('B')[0]
         if n>5: raise ValueError('NEAR count exceeds 5')
@@ -115,8 +117,11 @@ def s7_failure(points):
     if any(p['fitted'] for p in points):return 2
     return 1
 
-def decode_payload(stage,kind,payload,input_n=None):
-    """Decode S1a through S7; reject surplus and missing fields."""
+def decode_payload(stage,kind,payload,input_n=None,*,s7_pw_bytes=False):
+    """Decode S1a through S9 and reject surplus or missing fields.
+
+    With s7_pw_bytes, S7 OUT returns 'pw_bytes' in place of decoded 'points'.
+    """
     f=io.BytesIO(payload);r=Canonical(f);d={}
     def u():return r.unpack('I')[0]
     if stage==1:
@@ -277,7 +282,11 @@ def decode_payload(stage,kind,payload,input_n=None):
                 if p['has_next'] and not p['next_distance']>=p['distances'][-1]:raise ValueError('S7 next distance precedes neighbors')
                 if p['has_outside'] and not p['outside_distance']>=25.0:raise ValueError('S7 outside distance below range')
                 details.append(p)
-            d['details']=details;d['points']=[r.PW() for _ in range(input_n)]
+            d['details']=details
+            if s7_pw_bytes:
+                d['pw_bytes']=exact(f,input_n*PW_SIZE)
+            else:
+                d['points']=[r.PW() for _ in range(input_n)]
             start=f.tell();d['state']=r.STATE();d['state_hash']=r.H();d['cov_hash']=r.H()
             if d['state_hash']!=xxhash64(payload[start:start+336]):raise ValueError('state hash mismatch')
             d['state_bad']=r.B();d['cov_bad']=r.B()
@@ -293,6 +302,31 @@ def decode_payload(stage,kind,payload,input_n=None):
             if d['valid']!=(d['effective']>0):raise ValueError('S7 valid/effective mismatch')
             if d['branch']!=((1 if d['effective']>=30 else 0) if d['valid'] else 2):raise ValueError('S7 branch/valid/effective mismatch')
         else:raise ValueError('S7 kind')
+    elif stage==14:
+        if kind!=3:raise ValueError('S9 must be EV')
+        d['state_hash']=r.H();d['time']=r.unpack('d')[0];d['sec'],d['nsec']=r.unpack('II')
+        d['pos']=r.V3();d['q']=list(r.unpack('4d'));d['branch']=r.unpack('B')[0]
+        if d['nsec']>=10**9:raise ValueError('S9 nsec out of range')
+        if d['branch']>3:raise ValueError('S9 branch')
+    elif stage==15:
+        if kind==1:
+            d['called']=r.B()
+            if d['called']:
+                d['n']=u();d['points_hash']=r.H();d['near_hash']=r.H()
+                if d['n']<=4 or d['n']==NONE:raise ValueError('S8 called point count')
+        elif kind==2:
+            if input_n is None:raise ValueError('S8 OUT without IN')
+            n=u()
+            if n>(len(payload)-f.tell()-16)//4:raise ValueError('S8 insertion count/length')
+            d['indices']=[u() for _ in range(n)]
+            if any(i>=input_n for i in d['indices']) or any(a>=b for a,b in zip(d['indices'],d['indices'][1:])):
+                raise ValueError('S8 insertion indices')
+            d['first_pid']=u()
+            if d['first_pid']+n>NONE:raise ValueError('S8 pid range')
+            n=u()
+            if n>(len(payload)-f.tell()-8)//16:raise ValueError('S8 eviction count/length')
+            d['evicted']=[r.CELL() for _ in range(n)];d['hash']=r.H()
+        else:raise ValueError('S8 kind')
     else:raise ValueError('decoder not implemented')
     if f.read(1):raise ValueError('surplus stage payload')
     return d
@@ -309,13 +343,14 @@ def check(stream, *, hash_payloads=False):
     group=-1;group_phase=None;group_times=[];group_idx=-1;first_group=True
     cov_update_last=None;cov_due=False
     next_s7=0;s7_counts={};group_inlet=None
+    tail_phase=0
     closed=True;phase=0;voxel_done=False
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
     def group_finished():
         return group_phase=='done'
 
-    def finish_frame(check_groups=True):
+    def finish_frame(check_groups=True,check_tail=True):
         if last_frame<0 or not frame_open:return
         if a_expected!=a_done:raise ValueError('frame missing S3a')
         if not voxel_done:raise ValueError('frame missing S2b / order')
@@ -326,6 +361,7 @@ def check(stream, *, hash_payloads=False):
             enters_groups=map_created and not b_done and not c_done and not need_init
             expected=len(group_times) if enters_groups else 0
             if group+1!=expected:raise ValueError('frame group count mismatch')
+            if check_tail and enters_groups and tail_phase not in (2,3):raise ValueError('frame missing S9 / S8')
 
     while True:
         b=stream.read(18)
@@ -365,6 +401,8 @@ def check(stream, *, hash_payloads=False):
             if stage in (14,15) and group_phase is None:finish_frame(check_groups=False)
             if stage in (14,15) and grp!=NONE:raise ValueError('frame stage has group identifier')
             if stage in (14,15) and not group_finished():raise ValueError('frame stage before group completed')
+            if stage in (14,15):finish_frame(check_tail=False)
+            if 8<=stage<=13 and tail_phase:raise ValueError('group stage after frame tail')
             if pending_pair is None:
                 if 8<=stage<=13 and group_phase=='imu' and ((stage,kind)==(10,1))!=cov_due:raise ValueError('S5 presence disagrees with dt_cov')
             if pending_lidar is not None and stage!=1:raise ValueError('S2a must be immediately followed by S1a')
@@ -402,6 +440,7 @@ def check(stream, *, hash_payloads=False):
                         raise ValueError('S1b lidar_rec is not the accepted LiDAR prefix')
                     lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
                     frame_open=True;group=-1;group_phase=None;group_times=[];group_idx=-1
+                    tail_phase=0
                     total_added+=d['added'];a_expected=d['need_init'] and total_added>0;a_done=False
                     b_expected=b_done=c_done=False
                     c_expected=attitude_seen and not d['need_init'] and not map_created
@@ -495,10 +534,23 @@ def check(stream, *, hash_payloads=False):
                     pending_pair=None
                     group_phase={8:'ready',9:'imu',10:'cov',11:'updated',12:'predicted',13:'done'}[stage]
                 if hash_payloads:xxhash64(payload)
-            elif hash_payloads:xxhash64(exact(stream,length))
             else:
-                while length:
-                    chunk=exact(stream,min(length,1024*1024));length-=len(chunk)
+                if frame!=last_frame or frame==NONE:raise ValueError('frame tail identifier')
+                payload=exact(stream,length)
+                d=decode_payload(stage,kind,payload,pending_pair[1] if pending_pair else None)
+                if stage==14:
+                    if tail_phase!=0:raise ValueError('S9 order / duplicate')
+                    tail_phase=1
+                elif kind==1:
+                    if tail_phase==0:raise ValueError('S8 before S9')
+                    if tail_phase!=1:raise ValueError('S8 order / duplicate')
+                    n=sum(group_times)
+                    if d['called']!=(n>4) or (d['called'] and d['n']!=n):raise ValueError('S8 count / called differs from frame points')
+                    tail_phase=2
+                    if d['called']:pending_pair=(stage,d['n'])
+                elif pending_pair is None:raise ValueError('S8 OUT without IN')
+                else:pending_pair=None;tail_phase=3
+                if hash_payloads:xxhash64(payload)
         count+=1
 
 if __name__=='__main__':
