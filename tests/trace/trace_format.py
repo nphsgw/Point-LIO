@@ -358,12 +358,15 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
     closed=True;phase=0;voxel_done=False
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
+    def record_error(message):
+        return ValueError(f'{record_location(stage, kind, call, frame, grp)}: {message}')
+
     def decode_record(input_n):
         try:
             payload = exact(stream, length)
             data = decode_payload(stage, kind, payload, input_n, s7_pw_bytes=on_record is not None)
         except ValueError as exc:
-            raise ValueError(f'{record_location(stage, kind, call, frame, grp)}: {exc}') from exc
+            raise record_error(exc) from exc
         return payload, data
 
     def group_finished():
@@ -444,18 +447,21 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                     next_rec+=1
                     if d['type']==1 and d['result'] in (0,2):
                         if pending_lidar is None or pending_lidar[0]!=d['rec'] or d['result']!=(2 if pending_lidar[1]==0 else 0):
-                            raise ValueError('S1a/S2a rec/result pairing')
+                            raise record_error('S1a/S2a rec/result pairing')
                     elif pending_lidar is not None:raise ValueError('S1a/S2a pairing')
                     if d['type']==1 and d['result']==0:accepted_lidar.append(d['rec'])
                     pending_lidar=None
-                elif stage==3:pending_lidar=(d['rec'],d['n'])
+                elif stage==3:
+                    if d['rec']!=next_rec:
+                        raise record_error(f'S2a rec {d["rec"]} differs from input rec {next_rec}')
+                    pending_lidar=(d['rec'],d['n'])
                 elif stage==2:
                     if frame!=last_frame+1:raise ValueError('S1b frame sequence')
                     if d['first']!=(frame==0):raise ValueError('S1b first-frame flag')
                     if d['need_init']!=need_init:raise ValueError('S1b need_init transition')
                     if next_rec==0 or d['trigger_rec']!=next_rec-1:raise ValueError('S1b trigger_rec differs from last S1a')
                     if lidar_cursor>=len(accepted_lidar) or d['lidar_rec']!=accepted_lidar[lidar_cursor]:
-                        raise ValueError('S1b lidar_rec is not the accepted LiDAR prefix')
+                        raise record_error('S1b lidar_rec is not the accepted LiDAR prefix')
                     lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
                     frame_open=True;group=-1;group_phase=None;group_times=[];group_idx=-1
                     tail_phase=0
@@ -465,8 +471,8 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                 elif stage==5:
                     if kind==1:
                         if phase!=0 or not a_expected or a_done:raise ValueError('S3a presence / order')
-                        if payload[:53]!=continuity:raise ValueError(f'{record_location(stage,kind,call,frame,grp)}: S3a continuity')
-                        if d['m']!=total_added:raise ValueError(f'{record_location(stage,kind,call,frame,grp)}: S3a cumulative IMU count')
+                        if payload[:53]!=continuity:raise record_error('S3a continuity')
+                        if d['m']!=total_added:raise record_error('S3a cumulative IMU count')
                         pending_pair=(stage,None)
                     else:
                         if pending_pair is None:raise ValueError('S3a OUT without IN')
@@ -491,7 +497,7 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                 elif stage==7:
                     if kind==1:
                         if phase not in (2,3) or not c_expected or c_done or b_expected!=b_done:raise ValueError('S3c presence / order')
-                        if d['accumulated']!=map_points:raise ValueError(f'{record_location(stage,kind,call,frame,grp)}: S3c accumulated point count')
+                        if d['accumulated']!=map_points:raise record_error('S3c accumulated point count')
                         pending_pair=(stage,d['n']);map_points+=d['n']
                     else:
                         if pending_pair is None:raise ValueError('S3c OUT without IN')
@@ -516,7 +522,7 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                     elif stage==9:
                         if group_phase not in ('ready','imu','updated'):raise ValueError('S4i order')
                         # Missing S4i calls require J1; only recorded calls can be bounded here.
-                        if not d['imu_time']<group_inlet['current']:raise ValueError('S4i IMU time must precede group time')
+                        if not d['imu_time']<group_inlet['current']:raise record_error('S4i IMU time must precede group time')
                     elif stage==10:
                         if group_phase!='imu':raise ValueError('S5 order')
                     elif stage==11:
@@ -526,8 +532,8 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                     elif stage==13:
                         if group_phase!='predicted':raise ValueError('S7 must immediately follow S4g')
                         if (d['idx'],d['k'],d['n'])!=(group_inlet['idx'],group_inlet['k'],group_times[group]):
-                            raise ValueError(f'{record_location(stage,kind,call,frame,grp)}: S7 idx/k/n differs from S0/time_seq')
-                        if d['first']!=(group==0):raise ValueError('S7 first/map hash presence')
+                            raise record_error('S7 idx/k/n differs from S0/time_seq')
+                        if d['first']!=(group==0):raise record_error('S7 first/map hash presence')
                         if d['s7']!=next_s7:raise ValueError('S7 counter not contiguous from zero')
                         next_s7+=1
                     pending_pair=(stage,d)
@@ -539,8 +545,8 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                         last_key='update_last' if stage==10 else 'predict_last'
                         target=inlet['current'] if stage==12 else inlet['imu_time']
                         # Compare canonical f64 bytes: no tolerance, including signed zero.
-                        if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise ValueError(f'S{stage} pair {last_key} mismatch')
-                        if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise ValueError(f'S{stage} pair dt mismatch')
+                        if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise record_error(f'S{stage} pair {last_key} mismatch')
+                        if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise record_error(f'S{stage} pair dt mismatch')
                     if stage==13:
                         if d['selected']!=inlet['selected']:raise ValueError('S7 IN/OUT covariance selection mismatch')
                         key=('branch',d['branch']) if d['valid'] else ('failure',s7_failure(d['details']))

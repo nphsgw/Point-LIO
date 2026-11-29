@@ -66,6 +66,7 @@ class J2:
         self.gravity_norm = None
         self.mean_acc = None
         self.next_group_queue = None
+        self.group_entry_queue = None
         self.frame_points = b''
         self.downsampled = b''
         self.group_sizes = []
@@ -84,6 +85,7 @@ class J2:
         self.groups_per_frame = Counter()
         self.points_per_frame = Counter()
         self.categories = Counter()
+        self.selected_by_category = Counter()
         self.sample_reasons = Counter()
 
     def header(self, header):
@@ -115,6 +117,8 @@ class J2:
                 same(data['points_hash'], tf.xxhash64(self.world), 'world points hash differs from S7 OUT')
                 same(data['near_hash'], tf.xxhash64(self.neighbors), 'neighbors hash differs from S7 OUT')
             elif kind == 2:
+                if not data['indices'] and not data['evicted']:
+                    same(data['hash'], self.map_hash, 'map hash changed without insertions or evictions')
                 self.map_hash = data['hash']
         except ValueError as exc:
             location = tf.record_location(stage, kind, call, frame, group)
@@ -191,6 +195,8 @@ class J2:
             self.group_time = f64(data['current'])
         else:
             self.predict_last, self.update_last = predict_last, update_last
+            self.group_entry_queue = queue(data)
+            self.active_imu = None
 
     def group_input(self, stage, group, raw, data):
         same(data['state_hash'], self.state_hash, 'state hash differs from preceding OUT')
@@ -203,6 +209,8 @@ class J2:
                 raise ValueError('IMU rec is absent from accepted S1a IMU records')
             same(f64(data['imu_time']), self.imu[rec][0], 'IMU time differs from S1a EV')
             if stage == 9:
+                if self.active_imu is None:
+                    same(rec, self.group_entry_queue[1], 'IMU rec differs from S0 OUT imu_next')
                 self.active_imu = rec
             else:
                 same(rec, self.active_imu, 'IMU rec differs from preceding S4i IN')
@@ -212,6 +220,9 @@ class J2:
         elif stage == 12:
             same(f64(data['current']), self.group_time, 'current time differs from S0 IN')
             self.next_group_queue = queue(data)
+            # The queue advances only after an S4i; later queue transitions are J1.
+            if self.active_imu is None:
+                same(self.next_group_queue, self.group_entry_queue, 'IMU queue differs from S0 OUT')
         elif stage == 13:
             self.s7_index = data['s7']
             start = PL_SIZE * (data['idx'] + 1)
@@ -245,6 +256,7 @@ class J2:
         self.categories[category] += 1
         if data['selected']:
             self.selected += 1
+            self.selected_by_category[category] += 1
             reasons = []
             if group in (0, len(self.group_sizes) - 1):
                 reasons.append('frame_edge')
@@ -260,6 +272,8 @@ class J2:
                     groups_per_frame=distribution(self.groups_per_frame),
                     points_per_frame=distribution(self.points_per_frame),
                     dt_cov_positive=self.cov_updates, selected_s7=self.selected,
+                    interval=self.interval, first=self.first,
+                    selected_s7_by_category=dict(self.selected_by_category),
                     s7_categories=dict(self.categories), sample_reasons=dict(self.sample_reasons))
 
 

@@ -196,6 +196,101 @@ class CompareTraceTests(unittest.TestCase):
         result = compare.check_j2(io.BytesIO(wire(stages)), self.config)
         self.assertEqual(result['groups'], 1)
 
+    def test_first_s4i_must_use_the_imu_from_s0_out(self):
+        stages = processing_frame()
+        # Rec 0 and rec 2 are both accepted and now have the same time.
+        replace_field(stages, 0, 6, 'II', 4, 0)
+        s4i = next(i for i, s in enumerate(stages) if s[:2] == (9, 1))
+        s5 = next(i for i, s in enumerate(stages) if s[:2] == (10, 1))
+        s6 = next(i for i, s in enumerate(stages) if s[:2] == (11, 1))
+        replace_field(stages, s4i, 24, 'I', 0)
+        replace_field(stages, s5, 7216, 'I', 0)
+        replace_field(stages, s6, 16, '6d', 1, 2, 3, 4, 5, 6)
+        trace = wire(stages)
+        tf.check(io.BytesIO(trace))
+        with self.assertRaisesRegex(ValueError, fr'call={s4i} S4i IN.*IMU rec.*S0 OUT'):
+            compare.check_j2(io.BytesIO(trace), self.config)
+
+    def test_s4g_without_s4i_uses_the_whole_s0_out_queue(self):
+        stages = [s for s in processing_frame() if s[0] not in (9, 10, 11)]
+        s4g = next(i for i, s in enumerate(stages) if s[:2] == (12, 1))
+        replace_field(stages, s4g, 16, 'd', 3)
+        replace_field(stages, s4g + 1, 0, 'd', 2)
+        self.assertEqual(compare.check_j2(io.BytesIO(wire(stages)), self.config)['groups'], 1)
+        for offset, value in ((32, 2), (36, 0), (40, 0), (44, 2)):
+            with self.subTest(offset=offset):
+                mutated = stages.copy()
+                replace_field(mutated, s4g, offset, 'I', value)
+                trace = wire(mutated)
+                tf.check(io.BytesIO(trace))
+                with self.assertRaisesRegex(ValueError, fr'call={s4g} S4g IN.*IMU queue.*S0 OUT'):
+                    compare.check_j2(io.BytesIO(trace), self.config)
+
+    def test_second_s4i_can_use_the_next_imu_in_the_queue(self):
+        stages = processing_frame()
+        sync = next(i for i, s in enumerate(stages) if s[:3] == (2, 3, 1))
+        replace_field(stages, sync, 4, 'I', 4)
+        for i, stage in enumerate(stages):
+            if stage[:3] in ((2, 3, 1), (8, 1, 1)):
+                replace_field(stages, i, len(stage[-1]) - 4, 'I', 2)
+            elif stage[:3] == (8, 2, 1):
+                replace_field(stages, i, 12, 'I', 2)
+        imu = struct.pack('<IBBII6d', 4, 0, 0, 4, 0, 21, 22, 23, 24, 25, 26)
+        stages.insert(sync, (1, 3, NONE, NONE, imu))
+        s4i = next(i for i, s in enumerate(stages) if s[:2] == (9, 1))
+        s4g = next(i for i, s in enumerate(stages) if s[:2] == (12, 1))
+        second = stages[s4i:s4i + 2]
+        replace_field(second, 0, 16, 'dI', 4, 4)
+        replace_field(second, 1, 0, 'd', 0)
+        replace_field(stages, s4g, 32, '4I', 2, 4, NONE, 0)
+        stages[s4g:s4g] = second
+        report = compare.check_j2(io.BytesIO(wire(stages)), self.config)
+        self.assertEqual((report['groups'], report['dt_cov_positive']), (1, 1))
+
+    def test_format_checks_report_the_first_affected_call(self):
+        cases = [
+            (3, 2, 0, 'I', 29, 'S2a OUT.*rec'),
+            (2, 3, 0, 'I', 0, 'S1b EV.*lidar_rec'),
+            (9, 1, 28, 'd', 5, 'S4i IN.*IMU time'),
+            (9, 2, 8, 'd', 4.25, 'S4i OUT.*predict_last'),
+        ]
+        for stage, kind, offset, fmt, value, message in cases:
+            with self.subTest(message=message):
+                stages = processing_frame()
+                call = next(i for i, s in enumerate(stages) if s[:2] == (stage, kind))
+                replace_field(stages, call, offset, fmt, value)
+                with self.assertRaisesRegex(ValueError, fr'call={call} {message}'):
+                    compare.check_j2(io.BytesIO(wire(stages)), self.config)
+
+    def test_missing_map_hash_reports_the_first_s7_call(self):
+        stages = processing_frame()
+        s7 = next(i for i, s in enumerate(stages) if s[:2] == (13, 1))
+        stage, kind, frame, group, payload = stages[s7]
+        stages[s7] = stage, kind, frame, group, payload[:-9] + b'\0'
+        with self.assertRaisesRegex(ValueError, fr'call={s7} S7 IN.*map hash presence'):
+            compare.check_j2(io.BytesIO(wire(stages)), self.config)
+
+    def test_s8_without_insertions_or_evictions_must_preserve_map_hash(self):
+        stages = processing_frame()
+        s8 = next(i for i, s in enumerate(stages) if s[:2] == (15, 2))
+        map_hash = struct.unpack_from('<Q', stages[s8][-1], 12)[0]
+        self.assertEqual(compare.check_j2(io.BytesIO(wire(stages)), self.config)['groups'], 1)
+        replace_field(stages, s8, 12, 'Q', map_hash ^ 1)
+        trace = wire(stages)
+        tf.check(io.BytesIO(trace))
+        with self.assertRaisesRegex(ValueError, fr'call={s8} S8 OUT.*map hash'):
+            compare.check_j2(io.BytesIO(trace), self.config)
+
+    def test_report_includes_thinning_parameters_and_selected_categories(self):
+        trace = wire(processing_frame())
+        for interval in (1, 64):
+            with self.subTest(interval=interval):
+                header_end = len(header())
+                configured = trace[:header_end - 8] + struct.pack('<I', interval) + trace[header_end - 4:]
+                report = compare.check_j2(io.BytesIO(configured), self.config)
+                self.assertEqual((report['interval'], report['first']), (interval, 100))
+                self.assertEqual(report['selected_s7_by_category'], dict(failure_1=1))
+
 
 if __name__ == '__main__':
     unittest.main()
