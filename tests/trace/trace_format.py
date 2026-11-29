@@ -10,6 +10,9 @@ import struct
 import sys
 
 NONE = 0xffffffff
+STAGE_NAMES = (None, 'S1a', 'S1b', 'S2a', 'S2b', 'S3a', 'S3b', 'S3c',
+               'S0', 'S4i', 'S5', 'S6', 'S4g', 'S7', 'S9', 'S8')
+KIND_NAMES = (None, 'IN', 'OUT', 'EV')
 _PW_FORMAT = '4f'
 PW_SIZE = struct.calcsize('<' + _PW_FORMAT)
 MASK = (1 << 64)-1
@@ -49,6 +52,13 @@ def exact(stream, n):
     b=stream.read(n)
     if len(b)!=n: raise ValueError('truncated trace')
     return b
+
+
+def record_location(stage, kind, call, frame, group):
+    frame = '-' if frame == NONE else frame
+    group = '-' if group == NONE else group
+    return f'call={call} {STAGE_NAMES[stage]} {KIND_NAMES[kind]} frame={frame} group={group}'
+
 
 class Canonical:
     def __init__(self, stream): self.stream=stream
@@ -331,9 +341,10 @@ def decode_payload(stage,kind,payload,input_n=None,*,s7_pw_bytes=False):
     if f.read(1):raise ValueError('surplus stage payload')
     return d
 
-def check(stream, *, hash_payloads=False):
-    """Stream the framing and implemented stages; retain only the current pair."""
+def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
+    """Validate the trace, optionally passing validated full records to a comparator."""
     header=read_header(stream);count=0;previous=-1;next_rec=0
+    if on_header is not None:on_header(header)
     last_frame=-1;pending_lidar=None;pending_pair=None
     accepted_lidar=[];lidar_cursor=0
     total_added=0;continuity=struct.pack('<Bi6d',1,1,*([0]*6))
@@ -346,6 +357,17 @@ def check(stream, *, hash_payloads=False):
     tail_phase=0
     closed=True;phase=0;voxel_done=False
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
+
+    def record_error(message):
+        return ValueError(f'{record_location(stage, kind, call, frame, grp)}: {message}')
+
+    def decode_record(input_n):
+        try:
+            payload = exact(stream, length)
+            data = decode_payload(stage, kind, payload, input_n, s7_pw_bytes=on_record is not None)
+        except ValueError as exc:
+            raise record_error(exc) from exc
+        return payload, data
 
     def group_finished():
         return group_phase=='done'
@@ -417,8 +439,7 @@ def check(stream, *, hash_payloads=False):
                 if stage in (1,2,3):frame_open=False
                 closed=True
             if stage<=7:
-                payload=exact(stream,length)
-                d=decode_payload(stage,kind,payload,pending_pair[1] if pending_pair else None)
+                payload,d=decode_record(pending_pair[1] if pending_pair else None)
                 if grp!=NONE or (stage in (1,3) and frame!=NONE):raise ValueError('stage identifiers')
                 if stage not in (1,2,3) and (frame!=last_frame or frame==NONE or closed):raise ValueError('stage frame / order')
                 if stage==1:
@@ -426,18 +447,21 @@ def check(stream, *, hash_payloads=False):
                     next_rec+=1
                     if d['type']==1 and d['result'] in (0,2):
                         if pending_lidar is None or pending_lidar[0]!=d['rec'] or d['result']!=(2 if pending_lidar[1]==0 else 0):
-                            raise ValueError('S1a/S2a rec/result pairing')
+                            raise record_error('S1a/S2a rec/result pairing')
                     elif pending_lidar is not None:raise ValueError('S1a/S2a pairing')
                     if d['type']==1 and d['result']==0:accepted_lidar.append(d['rec'])
                     pending_lidar=None
-                elif stage==3:pending_lidar=(d['rec'],d['n'])
+                elif stage==3:
+                    if d['rec']!=next_rec:
+                        raise record_error(f'S2a rec {d["rec"]} differs from input rec {next_rec}')
+                    pending_lidar=(d['rec'],d['n'])
                 elif stage==2:
                     if frame!=last_frame+1:raise ValueError('S1b frame sequence')
                     if d['first']!=(frame==0):raise ValueError('S1b first-frame flag')
                     if d['need_init']!=need_init:raise ValueError('S1b need_init transition')
                     if next_rec==0 or d['trigger_rec']!=next_rec-1:raise ValueError('S1b trigger_rec differs from last S1a')
                     if lidar_cursor>=len(accepted_lidar) or d['lidar_rec']!=accepted_lidar[lidar_cursor]:
-                        raise ValueError('S1b lidar_rec is not the accepted LiDAR prefix')
+                        raise record_error('S1b lidar_rec is not the accepted LiDAR prefix')
                     lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
                     frame_open=True;group=-1;group_phase=None;group_times=[];group_idx=-1
                     tail_phase=0
@@ -447,8 +471,8 @@ def check(stream, *, hash_payloads=False):
                 elif stage==5:
                     if kind==1:
                         if phase!=0 or not a_expected or a_done:raise ValueError('S3a presence / order')
-                        if payload[:53]!=continuity:raise ValueError('S3a continuity')
-                        if d['m']!=total_added:raise ValueError('S3a cumulative IMU count')
+                        if payload[:53]!=continuity:raise record_error('S3a continuity')
+                        if d['m']!=total_added:raise record_error('S3a cumulative IMU count')
                         pending_pair=(stage,None)
                     else:
                         if pending_pair is None:raise ValueError('S3a OUT without IN')
@@ -473,7 +497,7 @@ def check(stream, *, hash_payloads=False):
                 elif stage==7:
                     if kind==1:
                         if phase not in (2,3) or not c_expected or c_done or b_expected!=b_done:raise ValueError('S3c presence / order')
-                        if d['accumulated']!=map_points:raise ValueError('S3c accumulated point count')
+                        if d['accumulated']!=map_points:raise record_error('S3c accumulated point count')
                         pending_pair=(stage,d['n']);map_points+=d['n']
                     else:
                         if pending_pair is None:raise ValueError('S3c OUT without IN')
@@ -483,7 +507,7 @@ def check(stream, *, hash_payloads=False):
                             map_created=True
                 if hash_payloads:xxhash64(payload)
             elif stage<=13:
-                payload=exact(stream,length);d=decode_payload(stage,kind,payload,pending_pair[1]['n'] if stage==13 and pending_pair else None)
+                payload,d=decode_record(pending_pair[1]['n'] if stage==13 and pending_pair else None)
                 if frame!=last_frame or frame==NONE or grp==NONE:raise ValueError('group identifiers')
                 if kind==1:
                     if pending_pair is not None:raise ValueError('group IN while pending')
@@ -498,7 +522,7 @@ def check(stream, *, hash_payloads=False):
                     elif stage==9:
                         if group_phase not in ('ready','imu','updated'):raise ValueError('S4i order')
                         # Missing S4i calls require J1; only recorded calls can be bounded here.
-                        if not d['imu_time']<group_inlet['current']:raise ValueError('S4i IMU time must precede group time')
+                        if not d['imu_time']<group_inlet['current']:raise record_error('S4i IMU time must precede group time')
                     elif stage==10:
                         if group_phase!='imu':raise ValueError('S5 order')
                     elif stage==11:
@@ -507,8 +531,9 @@ def check(stream, *, hash_payloads=False):
                         if group_phase not in ('ready','imu','updated'):raise ValueError('S4g order')
                     elif stage==13:
                         if group_phase!='predicted':raise ValueError('S7 must immediately follow S4g')
-                        if (d['idx'],d['k'],d['n'])!=(group_inlet['idx'],group_inlet['k'],group_times[group]):raise ValueError('S7 idx/k/n differs from S0/time_seq')
-                        if d['first']!=(group==0):raise ValueError('S7 first/map hash presence')
+                        if (d['idx'],d['k'],d['n'])!=(group_inlet['idx'],group_inlet['k'],group_times[group]):
+                            raise record_error('S7 idx/k/n differs from S0/time_seq')
+                        if d['first']!=(group==0):raise record_error('S7 first/map hash presence')
                         if d['s7']!=next_s7:raise ValueError('S7 counter not contiguous from zero')
                         next_s7+=1
                     pending_pair=(stage,d)
@@ -520,8 +545,8 @@ def check(stream, *, hash_payloads=False):
                         last_key='update_last' if stage==10 else 'predict_last'
                         target=inlet['current'] if stage==12 else inlet['imu_time']
                         # Compare canonical f64 bytes: no tolerance, including signed zero.
-                        if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise ValueError(f'S{stage} pair {last_key} mismatch')
-                        if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise ValueError(f'S{stage} pair dt mismatch')
+                        if struct.pack('<d',d[last_key])!=struct.pack('<d',target):raise record_error(f'S{stage} pair {last_key} mismatch')
+                        if struct.pack('<d',d['dt'])!=struct.pack('<d',target-inlet[last_key]):raise record_error(f'S{stage} pair dt mismatch')
                     if stage==13:
                         if d['selected']!=inlet['selected']:raise ValueError('S7 IN/OUT covariance selection mismatch')
                         key=('branch',d['branch']) if d['valid'] else ('failure',s7_failure(d['details']))
@@ -536,8 +561,7 @@ def check(stream, *, hash_payloads=False):
                 if hash_payloads:xxhash64(payload)
             else:
                 if frame!=last_frame or frame==NONE:raise ValueError('frame tail identifier')
-                payload=exact(stream,length)
-                d=decode_payload(stage,kind,payload,pending_pair[1] if pending_pair else None)
+                payload,d=decode_record(pending_pair[1] if pending_pair else None)
                 if stage==14:
                     if tail_phase!=0:raise ValueError('S9 order / duplicate')
                     tail_phase=1
@@ -551,6 +575,7 @@ def check(stream, *, hash_payloads=False):
                 elif pending_pair is None:raise ValueError('S8 OUT without IN')
                 else:pending_pair=None;tail_phase=3
                 if hash_payloads:xxhash64(payload)
+            if on_record is not None:on_record(stage,kind,call,frame,grp,payload,d)
         count+=1
 
 if __name__=='__main__':
