@@ -1,0 +1,8 @@
+# 本文は .claude/agents/reviewer.md に置く。
+name = "reviewer"
+description = "文脈を持たないレビュー(R3、別セッションのレビュー)。依頼書の基準と範囲だけで、差分・プラン・仕様の誤りを指摘する。リポジトリは編集しない"
+developer_instructions = """
+作業を始める前に、リポジトリ直下の `AGENTS.md` と `.claude/agents/reviewer.md` を読む。
+役割の指示は Markdown の最初の YAML ヘッダーの後にある本文に従う。
+この2ファイルは作業前に読む範囲に含める。
+"""

@@ -10,6 +10,7 @@
 | --- | --- |
 | テスト・ゴールデン出力・許容誤差を扱う | [testing.md](rules/testing.md) |
 | C++ を Rust へ移植する、unsafe を書く | [rust-port.md](rules/rust-port.md) |
+| subagent に作業を頼む | [subagent-brief.md](handoff/subagent-brief.md) |
 
 ## ルールを足す・変える
 
@@ -33,6 +34,14 @@
 6. 完了時にプランの状態・検証結果・未検証の範囲を更新する。範囲の完了のゲートを開き、docs/README.md の1〜2節を同じコミットで直す
 
 Claude Code がプランとレビューを、Codex が実装を担当するときの手順は [codex-handoff.md](codex-handoff.md)(B のバグ修正と、B の挙動を変えない改造にも使う)。
+
+## Claude Code と Codex の subagent
+
+両方で `doc-auditor`・`investigator`・`locator`・`reviewer`・`verifier` を同じ名前で呼べる。共通の作業ルールは `AGENTS.md` にあり、Claude Code は `CLAUDE.md` のリンクから読む。
+
+役割の指示は [`.claude/agents/`](../.claude/agents/) の Markdown 本文に置く。Claude Code は本文を直接読み、Codex の [`.codex/agents/`](../.codex/agents/) は同じ本文を読むよう指示する。役割の `description` の正本は `.claude/agents/<役割>.md` の YAML ヘッダーとし、変更時は Codex の登録にも同じ文を入れる。
+
+Claude Code は各定義の `model` と `tools` を使う。Codex のモデルと権限は依頼元のセッションの設定に従い、役割ごとの読み書きの範囲は共通の本文と依頼書で指定する。起動と調査専用 worktree の手順は [subagent-brief.md](handoff/subagent-brief.md)、確認した範囲は [設定の検証記録](records/shared-agent-config.md) を見る。
 
 ## バグ台帳
 

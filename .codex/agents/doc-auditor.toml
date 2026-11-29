@@ -1,0 +1,8 @@
+# 本文は .claude/agents/doc-auditor.md に置く。
+name = "doc-auditor"
+description = "文書の監査。依頼書で指定した観点だけで、文書とコード・文書どうし・読み手の側の食い違いを指摘する。リポジトリは編集しない"
+developer_instructions = """
+作業を始める前に、リポジトリ直下の `AGENTS.md` と `.claude/agents/doc-auditor.md` を読む。
+役割の指示は Markdown の最初の YAML ヘッダーの後にある本文に従う。
+この2ファイルは作業前に読む範囲に含める。
+"""
