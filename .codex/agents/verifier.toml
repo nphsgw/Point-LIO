@@ -1,0 +1,8 @@
+# 本文は .claude/agents/verifier.md に置く。
+name = "verifier"
+description = "依頼書に挙げたコマンドだけを実行し、終了コード・SHA256・件数を JSON と表で報告する。判断や修正はしない"
+developer_instructions = """
+作業を始める前に、リポジトリ直下の `AGENTS.md` と `.claude/agents/verifier.md` を読む。
+役割の指示は Markdown の最初の YAML ヘッダーの後にある本文に従う。
+この2ファイルは作業前に読む範囲に含める。
+"""

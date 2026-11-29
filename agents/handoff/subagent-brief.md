@@ -1,21 +1,36 @@
 # subagent への依頼書のひな形
 
-状態: 草案(2026-11-18 改訂)
+状態: 草案(2026-11-30 改訂)
 
-Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigator・locator・doc-auditor)に作業を頼むときの依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。Codex への実装の依頼は[指示書](brief-template.md)を使う。
+Claude Code と Codex で [subagent](../README.md#claude-code-と-codex-の-subagent) に作業を頼むときの共通の依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。プランに沿った Codex への実装の依頼は[指示書](brief-template.md)を使う。
 
 ## 書き方
 
-- 30行以内を目安にする。問いは1つ。観点が2つあれば subagent を2つに分ける(doc-auditor は例外で、[文書の監査](../../docs/README.md)の組み分けどおりに1つの依頼へまとめる)
-- 文書の中身を写さない。基準と範囲は「ファイル:行」とコミットで示す(並列の作業で行がずれないように)
-- 役割の定義(`.claude/agents/<役割>.md`)に書いた規則は繰り返さない
-- 出力先は subagent ごとに別のディレクトリにする(Claude Code のスクラッチパッドの下か、`~/data/slamrun-runs` の下の新しいディレクトリ)。出力先のファイルは Write か、実行したコマンドの出力のリダイレクトで書かせる(worktree で隔離した subagent が Bash の heredoc で worktree の外へ書こうとすると、隔離の検査に拒まれる。2026-11-17 に確認)
-- worktree で隔離した subagent(investigator)には、詳細の報告のファイル(`report.md` など)を書かせない。2026-11-18 に、隔離した investigator 3つがいずれも、出力先の `report.md` への Write を「サブエージェントの報告ファイル」として拒まれた。試したソース・スクリプト・実行のログは同じ出力先に置けた。報告は返答に書かせ、Claude Code が返答とログから出力先に `report.md` を書き起こし、書き起こしたことを冒頭に書く。隔離しない reviewer の `review.md` は Write で書けた(2026-11-18、6回)
-- リポジトリの中のファイルを試しに変える subagent(investigator)だけを worktree で隔離して起動する。verifier は出力先にだけ書くので隔離しない。fork は使わない
-- worktree は今のブランチではなく、上流の既定のブランチ(`origin/HEAD`)から作られる。investigator には、最初に worktree で `git checkout --detach <コミット>` をして `git rev-parse HEAD` を返答に書かせる。コミットしていない変更は worktree に入らないので、要るなら先にコミットするか、出力先へ写して渡す
-- 使い終えた worktree は、subagent が終わると [.claude/hooks/remove-agent-worktree.sh](../../.claude/hooks/remove-agent-worktree.sh) が消す(`SubagentStop` フック。設定は `.claude/settings.json`)。未コミットの変更か、ほかの参照から辿れないコミットがあれば残して知らせる。残すべきものは worktree ではなく出力先に書かせる。残ったものは手で `.claude/hooks/remove-agent-worktree.sh <agent_id>` を実行して消す
-- CLAUDE.md は subagent にも読み込まれる(2026-11-17 に確認)。主要コマンドの表やブランチの規則は依頼書に写さない
+- 30行以内を目安にする。問いは1つ。観点が2つあれば subagent を2つに分ける(doc-auditor は例外で、[文書の監査](../../docs/README.md#文書の監査)の組み分けどおりに1つの依頼へまとめる)
+- 文書の中身を写さない。基準と範囲は基点のコミットと「ファイル:行」で示す。未コミット・未追跡のファイルも対象なら、対象パスまたは渡した写しと、行番号を数えた状態を明記する。隔離した依頼で使う差分は出力先へ写して渡す
+- 役割の定義(`.claude/agents/<役割>.md` の本文)や `AGENTS.md` の作業ルールは繰り返さない
+- 出力先は subagent ごとに、リポジトリ外の書き込める新しいディレクトリを指定する(スクラッチパッド、`/tmp`、`~/data/slamrun-runs` など)
+- リポジトリの中のファイルを試しに変える investigator は調査専用 worktree で実行する。依頼は依頼元の会話を引き継がない別セッションに渡す
+- investigator の報告は依頼元が返答とログから `report.md` に書き起こし、その旨を報告の冒頭に記す
 - 同時に走らせるのは3〜4本まで。Docker のビルドを含むものは2〜3本まで。性能の計測は単独で走らせる
+
+### Claude Code の起動
+
+- Agent ツールで登録名を指定して起動する。fork は使わない
+- investigator は `isolation: worktree` で起動する。worktree は既定で上流の既定のブランチ(`origin/HEAD`)から作られる。依頼書の「実行してよいもの」の先頭に `git checkout --detach <コミット>` と `git rev-parse HEAD` を入れ、対象コミットの照合までを起動時の準備とする
+- [.claude/hooks/remove-agent-worktree.sh](../../.claude/hooks/remove-agent-worktree.sh) が `SubagentStop` で調査専用 worktree を片付ける。フックが標準入力の JSON から `agent_id` を読むために `jq` が要る。未コミットの変更、Git が無視しない未追跡ファイル、またはほかの参照から辿れないコミットがあれば残す。Git が無視する生成物は保持判定に含まれないので、必要な分は終了前に出力先へ保存する。残った場合は理由と中身を確認し、必要な変更やコミットを保全してから、同じスクリプトを `<agent_id>` 付きで再実行する
+- 製品固有の読み込み・隔離の実測は [設定の検証記録](../records/shared-agent-config.md) を見る
+
+### Codex の起動
+
+- 依頼元のセッションで「プロジェクト登録の `doc-auditor` を、こちらの会話を引き継がない別セッションで起動し、次の依頼書だけを渡して」のように指定する。起動引数を指定できる場合は `fork_turns="none"` にする。別の役割なら登録名を替える。Codex の各登録は `AGENTS.md` と対応する役割本文を最初に読むよう指示する
+- 子は依頼元のサンドボックスと承認設定を引き継ぐ。起動前に、依頼元の権限モードで指定の出力先に一時ファイルを作って消せることを確認する。CLI の書き込み可能な権限モードでは、起動時に `--add-dir <出力先>` で書き込み先を追加できる
+
+investigator には次の準備と後始末を行う。
+
+1. リポジトリ外の新しいパスを選ぶ。依頼元が作成先と `git rev-parse --path-format=absolute --git-common-dir` で示される Git の共通管理領域に書き込めることを確認する。子を起動する前に、作成した調査専用 worktree も書き込み先に含まれることを確認する
+2. 依頼元が `git worktree add --detach <絶対パス> <コミット>` で作成する。依頼書に依頼元のチェックアウトと調査専用 worktree の絶対パスを渡し、対象コミットを照合する `git rev-parse HEAD` を「実行してよいもの」に含める
+3. 終了後は必要な成果物を出力先に保存したことを確かめる。`git -C <絶対パス> status --porcelain --untracked-files=all` が空で、`git -C <絶対パス> rev-parse HEAD` で得たコミットを `git for-each-ref --contains <コミット> refs/heads refs/tags refs/remotes` に出る参照から辿れる場合に、`git worktree remove <絶対パス>` で削除する。条件を満たさなければパスと理由を報告して残す
 
 ## ひな形
 
@@ -23,12 +38,13 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 役割: 【reviewer | verifier | investigator | locator | doc-auditor】
 目的: 【答える問いを1文で】
 観点: 【doc-auditor だけ。役割の定義の表から選ぶ。ほかの役割は行ごと消す】
-コミット: 【`dev` などのコミット。行番号はこのコミットのもの】
+コミット: 【基点のコミット。差分も対象なら、含めるパスまたは写しと行番号の基準】
+worktree: 【Codex の investigator だけ。依頼元のチェックアウトと調査専用 worktree の絶対パス】
 基準: 【判定に使う文書と節。リンクだけ】
 読む範囲: 【ファイル:行の範囲】
 読まない: 【reviewer なら実施記録(`agents/records/`)・コミットメッセージ・作業の経緯。なければ「—」】
-実行してよいもの: 【コマンドと期待(終了コードなど)。verifier は、落ちたときにやり直してよいか(既定はやり直さない)。ゴールデン出力の `write`、評価データの作成・変更、取り消せない操作は入れない(人の承認があっても subagent には頼まない)。なければ「—」】
-出力先: 【新しいディレクトリ。locator は「なし」。investigator は「ソース・スクリプト・ログを置く。report.md は書かない(詳細は返答に書く)」と添える】
+実行してよいもの: 【コマンドと期待(終了コードなど)。役割の定義が許す例外があれば記載。ゴールデン出力の `write`、評価データの作成・変更、取り消せない操作は入れない(人の承認があっても subagent には頼まない)。なければ「—」】
+出力先: 【新しいディレクトリ。出力を置かない役割は「なし」】
 止まる条件: 【基準が曖昧で答えが2通りに分かれる、範囲の外を変える必要がある、など】
 返答(15行以内。investigator は report.md の代わりになるので25行以内):
   1. 結論(1〜2行。locator は省く)
@@ -40,4 +56,6 @@ Claude Code が subagent(`.claude/agents/` の reviewer・verifier・investigato
 
 ## 改善の記録
 
-依頼ごとに、Claude Code が `~/data/slamrun-runs/dispatch-log.tsv`(セッションをまたいで残すため、スクラッチパッドには置かない)に1行足す: 日付、役割、依頼書の行数、所要時間、トークン(取れれば)、範囲の外を読んだか、聞き返し・やり直しの有無。範囲の外の読みややり直しが続く役割は、このひな形か役割の定義を直す。
+依頼ごとに、依頼元が `~/data/slamrun-runs/dispatch-log.tsv` に1行足す。出力先への書き込み可否とは別に、このログに追記できることを確認する。追記できない場合は未記録であることと理由を報告する。
+
+日付、役割、依頼書の行数、所要時間、トークン(取れれば)、範囲の外を読んだか、聞き返し・やり直しの有無を書く。範囲の外の読みややり直しが続く場合は、事象と修正案を報告する。役割に規則を足す場合は [ルールを足す・変える](../README.md#ルールを足す変える) に従う。
