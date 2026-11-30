@@ -431,6 +431,35 @@ void first_frame_init()
                 G_m_s2 = std::sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]);
 }
 
+void record_synced_frame(bool first)
+{
+    const auto frame = g_trace->next_frame();
+    trace::Bytes payload;
+    if (g_trace->full())
+    {
+        trace::SyncPayload s;
+        s.lidar_rec = trace::rec_from_seq(trace_lidar_seq);
+        s.trigger_rec = g_trace->last_rec();
+        s.begin = Measures.lidar_beg_time;
+        s.end = lidar_end_time;
+        s.need_init = p_imu->imu_need_init_;
+        s.first = first;
+        if (first)
+        {
+            s.gravity_norm = G_m_s2;
+            s.gravity = kf_output.x_.gravity;
+        }
+        s.added = trace_added_imu;
+        if (s.added) s.added_first = trace::rec_from_seq(trace_first_imu_seq);
+        s.last = trace::rec_from_seq(imu_last.header.seq);
+        s.next = trace::rec_from_seq(imu_next.header.seq);
+        s.front = imu_deque.empty() ? trace::NONE : trace::rec_from_seq(imu_deque.front()->header.seq);
+        s.count = imu_deque.size();
+        payload = trace::payload_s1b(s);
+    }
+    g_trace->record(2,3,frame,trace::NONE,payload,g_trace->full());
+}
+
 void downsample_frame(std::vector<uint32_t>* assignment)
 {
             if(space_down_sample)
@@ -735,21 +764,7 @@ void process_measures(MappingOutput &out)
                 first_frame_init();
             }
 
-            if (g_trace) {
-                const auto frame=g_trace->next_frame();
-                trace::Bytes payload;
-                if(g_trace->full()) {
-                    trace::SyncPayload s;
-                    s.lidar_rec=trace::rec_from_seq(trace_lidar_seq);s.trigger_rec=g_trace->last_rec();
-                    s.begin=Measures.lidar_beg_time;s.end=lidar_end_time;s.need_init=p_imu->imu_need_init_;s.first=trace_first;
-                    if(trace_first) {s.gravity_norm=G_m_s2;s.gravity=kf_output.x_.gravity;}
-                    s.added=trace_added_imu;if(s.added)s.added_first=trace::rec_from_seq(trace_first_imu_seq);
-                    s.last=trace::rec_from_seq(imu_last.header.seq);s.next=trace::rec_from_seq(imu_next.header.seq);
-                    s.front=imu_deque.empty()?trace::NONE:trace::rec_from_seq(imu_deque.front()->header.seq);s.count=imu_deque.size();
-                    payload=trace::payload_s1b(s);
-                }
-                g_trace->record(2,3,frame,trace::NONE,payload,g_trace->full());
-            }
+            if (g_trace) record_synced_frame(trace_first);
 
             double t0,t1,t2,t3,t4,t5,match_start, solve_start;
             match_time = 0;

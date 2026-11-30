@@ -168,6 +168,11 @@ Writer::Writer(const std::string& path,const Header& h):thinning_(h.interval,h.f
     full_=h.mode==0; Bytes b=h.bytes(); file_=std::fopen(path.c_str(),"wb"); if(!file_)throw WriteError("cannot open trace: "+path);
     try {write(b);flush();} catch(...) {std::fclose(file_);file_=nullptr;throw;}
 }
+Writer::Writer(const Header& h, Observer observer)
+    : thinning_(h.interval,h.first), observer_(std::move(observer)), full_(h.mode==0) {
+    h.validate();
+    if (!observer_) throw std::invalid_argument("trace observer is empty");
+}
 Writer::~Writer() { if(file_)std::fclose(file_); }
 void Writer::write(const Bytes& b) {
     if(!file_ || (!b.data.empty() && std::fwrite(b.data.data(),1,b.data.size(),file_)!=b.data.size()) || std::ferror(file_)) throw WriteError("trace write failed");
@@ -182,16 +187,24 @@ void Writer::check_pid_insertion(uint32_t next_pid,uint64_t count) {
     if(count>uint64_t(NONE)-next_pid) stop(2);
 }
 uint32_t Writer::record(uint8_t stage,uint8_t kind,uint32_t frame,uint32_t grp,const Bytes& p,bool emit) {
-    if(!file_) throw WriteError("trace is closed");
+    if(!file_ && !observer_) throw WriteError("trace is closed");
     uint32_t c=next(call_);
     if(emit) {
         if(p.data.size()>UINT32_MAX)throw std::length_error("trace payload too large");
-        Bytes b;b.u8(stage);b.u8(kind);b.u32(c);b.u32(frame);b.u32(grp);b.u32(p.data.size());write(b);write(p);++count_;
+        if(observer_) observer_(stage,kind,frame,grp,p);
+        else {
+            Bytes b;b.u8(stage);b.u8(kind);b.u32(c);b.u32(frame);b.u32(grp);b.u32(p.data.size());write(b);write(p);
+        }
+        ++count_;
     }
     return c;
 }
 void Writer::finish(uint8_t reason) {
     if(call_==NONE && reason!=2)stop(2);
+    if(observer_) {
+        observer_=nullptr;
+        return;
+    }
     Bytes b;b.u8(255);b.u8(3);b.u32(call_);b.u32(NONE);b.u32(NONE);b.u32(5);b.u8(reason);b.u32(count_);
     write(b);flush();FILE* f=file_;file_=nullptr;if(std::fclose(f)!=0)throw WriteError("trace close failed");
 }
