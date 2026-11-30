@@ -197,11 +197,13 @@ PYMUTATE
   python3 -B "$repo/tests/trace/test_trace_replay.py" /ws/devel/lib/point_lio/pointlio_trace_replay /out "$config"
   /ws/devel/lib/point_lio/trace_preprocess_dump /out/modified.plin "$config" /out/modified.dump
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/modified-off/$file /out/modified-full/$file; done
+  repeated_sha=$(sha256sum /out/repeated-imu.plin | cut -d" " -f1)
   for name in repeated-off repeated-full repeated-divergence; do
     mkdir /out/$name
     success=()
     if [ "$name" != repeated-off ]; then
-      success=("${args[@]}");success[2]=/out/$name/trace.bin;success+=(--trace-no-thin)
+      success=("${metadata[@]}" --trace-config-sha256 "$config_sha" --trace-input-sha256 "$repeated_sha")
+      success[2]=/out/$name/trace.bin;success+=(--trace-no-thin)
       if [ "$name" = repeated-divergence ]; then success[1]=divergence; fi
     fi
     OMP_NUM_THREADS=1 "$bin" /out/repeated-imu.plin "$config" /out/$name "${success[@]}" > /out/$name/run.log 2>&1
@@ -209,6 +211,7 @@ PYMUTATE
   for name in repeated-full repeated-divergence; do
     for file in traj.tum odom.bin cloud.bin cloud_frames.txt; do cmp /out/repeated-off/$file /out/$name/$file; done
   done
+  python3 -B "$repo/tests/trace/test_trace_replay_prediction.py" /ws/devel/lib/point_lio/pointlio_trace_replay /out "$config"
   # 初期地図が複数フレームにまたがる経路。正準設定そのものは変えない。
   python3 -B - "$config" /out/map20000.yaml <<"PYMAPCONFIG"
 import re,sys
@@ -234,10 +237,12 @@ text,count=re.subn(r"(?m)^filter_size_surf: .*", "filter_size_surf: 1000000",Pat
 assert count==1
 Path(sys.argv[2]).write_text(text)
 PYCOARSE
+  coarse_sha=$(sha256sum /out/coarse.yaml | cut -d" " -f1)
   for name in coarse-off coarse-full coarse-divergence; do
     mkdir /out/$name;success=()
     if [ "$name" != coarse-off ]; then
-      success=("${args[@]}");success[2]=/out/$name/trace.bin;success+=(--trace-no-thin)
+      success=("${metadata[@]}" --trace-config-sha256 "$coarse_sha" --trace-input-sha256 "$input_sha" --trace-no-thin)
+      success[2]=/out/$name/trace.bin
       if [ "$name" = coarse-divergence ]; then success[1]=divergence; fi
     fi
     OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/coarse.yaml /out/$name "${success[@]}" --dump-params /out/$name/params.txt > /out/$name/run.log 2>&1
@@ -245,6 +250,7 @@ PYCOARSE
   for name in coarse-full coarse-divergence; do
     for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/coarse-off/$file /out/$name/$file; done
   done
+  python3 -B "$repo/tests/trace/test_trace_replay_mapping.py" /ws/devel/lib/point_lio/pointlio_trace_replay /out "$config"
   # Preserve the tested binary for reproducible full-data checks without a rebuild.
   cp "$bin" /out/pointlio_offline
   args[2]=/dev/full

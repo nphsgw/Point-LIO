@@ -25,7 +25,7 @@ def damage(source, destination, stage, kind, offset, replacement, condition=lamb
             start = stream.tell()
             payload = stream.read(size)
             if condition(payload):
-                stream.seek(start + offset)
+                stream.seek(start + (offset if offset >= 0 else size + offset))
                 stream.write(replacement(payload))
                 return call
     raise AssertionError(f'no stage {stage}, kind {kind} to mutate')
