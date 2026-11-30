@@ -1,4 +1,4 @@
-"""Cut a PLIN at the Nth LiDAR record, preserving every byte and record order."""
+"""Create trace test inputs by cutting a PLIN or changing one record."""
 import argparse
 import os
 import struct
@@ -57,6 +57,7 @@ def cut(source, destination, n):
 
 
 def mutate(source,destination,rec,operation):
+    if operation not in ('reverse', 'blind', 'nonfinite'):raise ValueError(f'unsupported mutation: {operation}')
     if os.path.realpath(source)==os.path.realpath(destination):raise ValueError('input and output must differ')
     if os.path.lexists(destination):raise FileExistsError(f'output exists: {destination}')
     if rec<0:raise ValueError('negative rec')
@@ -84,11 +85,18 @@ def mutate(source,destination,rec,operation):
                         sec,nsec=divmod(ns,1000000000)
                         struct.pack_into('<II',h,12,sec,nsec);struct.pack_into('<II',payload,4,sec,nsec)
                     else:
-                        if kind!=3:raise ValueError('blind requires CustomMsg')
+                        if kind!=3:raise ValueError(f'{operation} requires CustomMsg')
                         start=16+struct.unpack_from('<I',payload,12)[0]+20
                         n=struct.unpack_from('<I',payload,start-4)[0]
                         if start+19*n!=len(payload):raise ValueError('CustomMsg points length')
-                        for i in range(n):payload[start+19*i+4:start+19*i+16]=bytes(12)
+                        for i in range(n):
+                            xyz = start + 19*i + 4
+                            if operation == 'blind':
+                                payload[xyz:xyz+12] = bytes(12)
+                            else:
+                                # Avia can retain the point by its finite y/z;
+                                # the voxel filter rejects its nonfinite x.
+                                struct.pack_into('<I', payload, xyz, 0x7fc00000)
                 previous[typ]=stamp;out.write(h);out.write(payload);index+=1
             if not found:raise ValueError('rec not found')
         os.chmod(temporary,0o644);os.link(temporary,destination)
@@ -98,17 +106,19 @@ def mutate(source,destination,rec,operation):
 
 def reverse(source,destination,rec):mutate(source,destination,rec,'reverse')
 def blind(source,destination,rec):mutate(source,destination,rec,'blind')
+def nonfinite(source,destination,rec):mutate(source,destination,rec,'nonfinite')
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('command', choices=['cut','reverse','blind'])
+    commands = {'cut': cut, 'reverse': reverse, 'blind': blind, 'nonfinite': nonfinite}
+    p.add_argument('command', choices=commands)
     p.add_argument('source')
     p.add_argument('destination')
     p.add_argument('n', type=int)
     a = p.parse_args()
     try:
-        {'cut':cut,'reverse':reverse,'blind':blind}[a.command](a.source,a.destination,a.n)
+        commands[a.command](a.source,a.destination,a.n)
     except (ValueError, OSError) as e:
         print(str(e), file=sys.stderr)
         sys.exit(1)

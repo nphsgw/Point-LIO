@@ -341,8 +341,8 @@ def decode_payload(stage,kind,payload,input_n=None,*,s7_pw_bytes=False):
     if f.read(1):raise ValueError('surplus stage payload')
     return d
 
-def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
-    """Validate the trace, optionally passing validated full records to a comparator."""
+def check(stream, *, hash_payloads=False, on_header=None, on_record=None, verify_bl017=False):
+    """Validate records and optionally verify the location of a full-trace BL-017 stop."""
     header=read_header(stream);count=0;previous=-1;next_rec=0
     if on_header is not None:on_header(header)
     last_frame=-1;pending_lidar=None;pending_pair=None
@@ -355,7 +355,7 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
     cov_update_last=None;cov_due=False
     next_s7=0;s7_counts={};group_inlet=None
     tail_phase=0
-    closed=True;phase=0;voxel_done=False
+    closed=True;phase=0;voxel_n=None
     a_expected=a_done=b_expected=b_done=c_expected=c_done=False
 
     def record_error(message):
@@ -372,18 +372,23 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
     def group_finished():
         return group_phase=='done'
 
+    def enters_groups():
+        return map_created and not b_done and not c_done and not need_init
+
     def finish_frame(check_groups=True,check_tail=True):
         if last_frame<0 or not frame_open:return
         if a_expected!=a_done:raise ValueError('frame missing S3a')
-        if not voxel_done:raise ValueError('frame missing S2b / order')
+        if voxel_n is None:raise ValueError('frame missing S2b / order')
         if b_expected!=b_done:raise ValueError('frame missing S3b')
         if c_expected!=c_done:raise ValueError('frame missing S3c')
+        groups_expected=enters_groups()
+        if groups_expected and voxel_n==0:
+            raise ValueError(f'call={call} frame={last_frame}: empty S2b output requires BL-017 stop before S0')
         if check_groups:
             if group_phase is not None and not group_finished():raise ValueError('incomplete group stage order')
-            enters_groups=map_created and not b_done and not c_done and not need_init
-            expected=len(group_times) if enters_groups else 0
+            expected=len(group_times) if groups_expected else 0
             if group+1!=expected:raise ValueError('frame group count mismatch')
-            if check_tail and enters_groups and tail_phase not in (2,3):raise ValueError('frame missing S9 / S8')
+            if check_tail and groups_expected and tail_phase not in (2,3):raise ValueError('frame missing S9 / S8')
 
     while True:
         b=stream.read(18)
@@ -398,6 +403,11 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
             reason,total=struct.unpack('<BI',exact(stream,5))
             if reason>2 or (call==NONE and reason!=2):raise ValueError('invalid terminal reason/call')
             if total!=count:raise ValueError('terminal record count mismatch')
+            if verify_bl017 and header['mode']==0 and reason==1:
+                # Phase 2 starts at S2b OUT. A later group or reception closes
+                # the initialization stages, and an open pair has no OUT yet.
+                if closed or phase!=2 or pending_pair is not None or not enters_groups() or voxel_n!=0:
+                    raise ValueError(f'call={call}: terminal reason 1 requires BL-017 stop after empty S2b OUT before S0')
             if reason==0:
                 if pending_lidar is not None:raise ValueError('S2a missing S1a before normal terminal')
                 if pending_pair is not None:raise ValueError('IN missing OUT before normal terminal')
@@ -407,7 +417,11 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
         if stage not in range(1,16) or kind not in (1,2,3) or call==NONE:raise ValueError('invalid record framing')
         if header['mode']==1:
             if stage not in (6,9,10,11,12,13) or kind!=2 or length!=2:raise ValueError('invalid divergence stage/kind/length')
-            r=Canonical(io.BytesIO(exact(stream,length)));r.B();r.B()
+            try:
+                payload=exact(stream,length)
+                r=Canonical(io.BytesIO(payload));d={'state_bad':r.B(),'cov_bad':r.B()}
+            except ValueError as exc:
+                raise record_error(exc) from exc
             if stage==6:
                 if grp!=NONE or frame==NONE:raise ValueError('S3b divergence identifiers')
                 if divergence_later:raise ValueError('S3b divergence order')
@@ -462,7 +476,7 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                     if next_rec==0 or d['trigger_rec']!=next_rec-1:raise ValueError('S1b trigger_rec differs from last S1a')
                     if lidar_cursor>=len(accepted_lidar) or d['lidar_rec']!=accepted_lidar[lidar_cursor]:
                         raise record_error('S1b lidar_rec is not the accepted LiDAR prefix')
-                    lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_done=False
+                    lidar_cursor+=1;last_frame=frame;closed=False;phase=0;voxel_n=None
                     frame_open=True;group=-1;group_phase=None;group_times=[];group_idx=-1
                     tail_phase=0
                     total_added+=d['added'];a_expected=d['need_init'] and total_added>0;a_done=False
@@ -481,12 +495,12 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                         continuity=payload[48:53]+payload[:48];b_expected=not d['need_init']
                 elif stage==4:
                     if kind==1:
-                        if phase not in (0,1) or voxel_done:raise ValueError('duplicate S2b pair / order')
+                        if phase not in (0,1) or voxel_n is not None:raise ValueError('duplicate S2b pair / order')
                         if a_expected!=a_done:raise ValueError('S3a missing before S2b')
                         pending_pair=(stage,d['n'])
                     else:
                         if pending_pair is None:raise ValueError('S2b OUT without IN')
-                        pending_pair=None;voxel_done=True;phase=2;group_times=d['times']
+                        pending_pair=None;phase=2;group_times=d['times'];voxel_n=d['n']
                 elif stage==6:
                     if kind==1:
                         if phase!=2 or not b_expected or b_done or attitude_seen:raise ValueError('S3b presence / order')
@@ -575,13 +589,13 @@ def check(stream, *, hash_payloads=False, on_header=None, on_record=None):
                 elif pending_pair is None:raise ValueError('S8 OUT without IN')
                 else:pending_pair=None;tail_phase=3
                 if hash_payloads:xxhash64(payload)
-            if on_record is not None:on_record(stage,kind,call,frame,grp,payload,d)
+        if on_record is not None:on_record(stage,kind,call,frame,grp,payload,d)
         count+=1
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(); parser.add_argument('command',choices=['check']); parser.add_argument('file')
     args=parser.parse_args()
     try:
-        with open(args.file,'rb') as stream: check(stream)
+        with open(args.file,'rb') as stream: check(stream, verify_bl017=True)
     except (ValueError,OSError) as e:
         print('trace: '+str(e),file=sys.stderr); sys.exit(1)

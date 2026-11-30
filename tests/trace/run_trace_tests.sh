@@ -16,10 +16,13 @@ docker run --rm -e TRACE_TEST_DIR=/out -v "$repo":/ws/src/point_lio:ro -v "$inpu
   python3 -B "$repo/tests/trace/make_trace_inputs.py" cut /input/avia-quick-shack.plin /out/synthetic.plin 15
   bin=/ws/devel/lib/point_lio/pointlio_offline
   config=$repo/eval/config/canonical/avia-quick-shack.yaml
-  args=(--trace full /out/trace.bin --trace-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --trace-dirty 0
+  metadata=(--trace full /out/trace.bin --trace-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --trace-dirty 0
         --trace-build V0 --trace-compiler "g++ test" --trace-image sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-        --trace-threads 1 --trace-cpu test --trace-config-sha256 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+        --trace-threads 1 --trace-cpu test)
+  args=("${metadata[@]}" --trace-config-sha256 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
         --trace-input-sha256 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd)
+  config_sha=$(sha256sum "$config" | cut -d" " -f1)
+  input_sha=$(sha256sum /out/synthetic.plin | cut -d" " -f1)
   # Change one setting at a time in copies. Trace-disabled execution continues
   # to use the original configuration checks; only traced runs reject these.
   for setting in space_down_sample imu_en use_imu_as_input lidar_type publish_odometry_without_downsample; do
@@ -121,7 +124,9 @@ PYUNFINISHED
     test ! -e /out/trace.bin
   done
   for name in full-thin full-no-thin full-repeat divergence-thin divergence-no-thin; do
-    dir=/out/$name; mkdir "$dir"; success=("${args[@]}"); success[2]=$dir/trace.bin
+    dir=/out/$name; mkdir "$dir"
+    success=("${metadata[@]}" --trace-config-sha256 "$config_sha" --trace-input-sha256 "$input_sha")
+    success[2]=$dir/trace.bin
     case $name in divergence-*) success[1]=divergence;; esac
     case $name in *no-thin|full-repeat) success+=(--trace-no-thin);; esac
     OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin "$config" "$dir" "${success[@]}" --dump-params "$dir/params.txt" > "$dir/run.log" 2>&1
@@ -130,6 +135,32 @@ PYUNFINISHED
     for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/off/$file /out/$name/$file; done
   done
   cmp /out/full-no-thin/trace.bin /out/full-repeat/trace.bin
+  # The fourth synchronized frame (rec 64) is the first after map creation.
+  python3 -B "$repo/tests/trace/make_trace_inputs.py" nonfinite /out/synthetic.plin /out/bl017.plin 64
+  bl017_sha=$(sha256sum /out/bl017.plin | cut -d" " -f1)
+  for mode in full divergence; do
+    dir=/out/bl017-$mode; mkdir "$dir"
+    stop=("${metadata[@]}" --trace-config-sha256 "$config_sha" --trace-input-sha256 "$bl017_sha")
+    stop[1]=$mode; stop[2]=$dir/trace.bin
+    set +e
+    OMP_NUM_THREADS=1 "$bin" /out/bl017.plin "$config" "$dir" "${stop[@]}" --trace-no-thin > "$dir/run.log" 2>&1
+    rc=$?
+    set -e
+    test "$rc" = 5 || { cat "$dir/run.log"; echo "FAIL: BL-017 $mode exit=$rc, expected 5"; exit 1; }
+  done
+  # Also empty rec 61, the S3b/S3c frame. With map insertion deferred beyond
+  # this 15-scan input, rec 64 still runs S3c and neither cloud reaches iVox.
+  python3 -B "$repo/tests/trace/make_trace_inputs.py" nonfinite /out/bl017.plin /out/bl017-initialization.plin 61
+  init_config=/out/bl017-initialization.yaml
+  sed -E "s/^init_map_size:[[:space:]]+[0-9]+$/init_map_size: 1000000/" "$config" > "$init_config"
+  test "$(grep -Fxc "init_map_size: 1000000" "$init_config")" = 1
+  init_config_sha=$(sha256sum "$init_config" | cut -d" " -f1)
+  init_input_sha=$(sha256sum /out/bl017-initialization.plin | cut -d" " -f1)
+  dir=/out/bl017-initialization; mkdir "$dir"
+  success=("${metadata[@]}" --trace-config-sha256 "$init_config_sha" --trace-input-sha256 "$init_input_sha")
+  success[2]=$dir/trace.bin
+  OMP_NUM_THREADS=1 "$bin" /out/bl017-initialization.plin "$init_config" "$dir" "${success[@]}" --trace-no-thin > "$dir/run.log" 2>&1 ||
+    { cat "$dir/run.log"; exit 1; }
   python3 -B - <<"PYMUTATE"
 import sys,struct
 sys.path.insert(0,"/ws/src/point_lio/tests/trace")
@@ -292,4 +323,7 @@ with open(sys.argv[1],"rb") as f:
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
 python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 96
+python3 -B "$repo/tests/trace/test_trace_step9.py"
+python3 -B "$repo/tests/trace/test_trace_step9.py" --integration "$out" \
+  --config "$repo/eval/config/canonical/avia-quick-shack.yaml" --lidar-rec 64
 echo "trace tests: $out"

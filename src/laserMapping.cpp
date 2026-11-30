@@ -807,6 +807,12 @@ void process_measures(MappingOutput &out)
                 return;
             }
 
+            // An empty S2b output cannot enter the group loop (BL-017).
+            if (g_trace && feats_down_size == 0)
+            {
+                g_trace->stop(1);
+            }
+
             /*** ICP and Kalman filter update ***/
             normvec->resize(feats_down_size);
             feats_down_world->resize(feats_down_size);

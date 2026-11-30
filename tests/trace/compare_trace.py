@@ -1,4 +1,4 @@
-"""Check the J2 input-to-output links of one full PLTRACE v6 trace."""
+"""Check J2 links or the trace portion of J5 in a PLTRACE v6 trace."""
 import argparse
 from collections import Counter
 import hashlib
@@ -286,21 +286,54 @@ def check_j2(stream, config):
     return comparator.report(count)
 
 
+def check_j5(stream):
+    """Count nonfinite flags and classify the end of a full or divergence trace."""
+    result = dict(records_checked=0, nonfinite_records=0, state_nonfinite_records=0,
+                  covariance_nonfinite_records=0, first_nonfinite=None,
+                  terminal_reason=None, trace_error=None)
+
+    def record(stage, kind, call, frame, group, payload, data):
+        result['records_checked'] += 1
+        state_bad = data.get('state_bad', False)
+        cov_bad = data.get('cov_bad', False)
+        if state_bad or cov_bad:
+            result['nonfinite_records'] += 1
+            result['state_nonfinite_records'] += state_bad
+            result['covariance_nonfinite_records'] += cov_bad
+            if result['first_nonfinite'] is None:
+                result['first_nonfinite'] = dict(stage=tf.STAGE_NAMES[stage], call=call,
+                                                 frame=frame, group=None if group == tf.NONE else group)
+
+    try:
+        _, _, result['terminal_reason'] = tf.check(stream, on_record=record, verify_bl017=True)
+    except ValueError as exc:
+        result['trace_error'] = str(exc)
+    result['abnormal_end'] = result['terminal_reason'] != 0
+    result['diverged'] = result['abnormal_end'] or result['nonfinite_records'] > 0
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['j2'])
+    parser.add_argument('command', choices=['j2', 'j5'])
     parser.add_argument('trace', type=Path)
-    parser.add_argument('--config', required=True, type=Path, help='YAML used to record the trace')
+    parser.add_argument('--config', type=Path, help='YAML used to record the trace (required for J2)')
     args = parser.parse_args()
+    if args.command == 'j2' and args.config is None:
+        parser.error('j2 requires --config')
     try:
         with args.trace.open('rb') as stream:
-            result = check_j2(stream, args.config)
-        result.update(trace_bytes=args.trace.stat().st_size, mismatches=0)
+            if args.command == 'j2':
+                result = check_j2(stream, args.config)
+                result['mismatches'] = 0
+            else:
+                result = check_j5(stream)
+        result['trace_bytes'] = args.trace.stat().st_size
         print(json.dumps(result, sort_keys=True))
     except (ValueError, OSError) as exc:
-        print(f'J2: {exc}', file=sys.stderr)
+        print(f'{args.command.upper()}: {exc}', file=sys.stderr)
         return 1
-    return 0
+    return int(result.get('diverged', False))
 
 
 if __name__ == '__main__':
