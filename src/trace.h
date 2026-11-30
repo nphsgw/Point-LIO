@@ -3,6 +3,7 @@
 #include <common_lib.h>
 #include <array>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <geometry_msgs/Pose.h>
@@ -136,7 +137,10 @@ struct Header {
 };
 class Writer {
 public:
+    using Observer = std::function<void(uint8_t stage, uint8_t kind, uint32_t frame,
+                                        uint32_t group, const Bytes& payload)>;
     Writer(const std::string& path, const Header& header);
+    Writer(const Header& header, Observer observer);
     ~Writer(); // no throwing or implicit terminal record on an unfinished run
     Writer(const Writer&)=delete;
     Writer& operator=(const Writer&)=delete;
@@ -156,6 +160,7 @@ public:
 private:
     S7Thinning thinning_;
     FILE* file_=nullptr;
+    Observer observer_;
     bool full_=true;
     uint32_t last_rec_=NONE;
     uint32_t frame_=0,call_=0,s7_=0,count_=0;

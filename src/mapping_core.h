@@ -31,6 +31,7 @@ void mapping_finish();                     // 終了時に1回呼ぶ
 
 // S1b: 最初のフレームの準備
 void first_frame_init();
+void record_synced_frame(bool first);
 // S2b: フレームの前処理
 void downsample_frame(std::vector<uint32_t>* assignment=nullptr);
 // S3b: 初期姿勢

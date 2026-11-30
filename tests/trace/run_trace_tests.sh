@@ -10,7 +10,7 @@ docker run --rm -e TRACE_TEST_DIR=/out -v "$repo":/ws/src/point_lio:ro -v "$inpu
   . /opt/ros/noetic/setup.sh
   . /ws/devel/setup.sh
   cd /ws
-  catkin_make trace_tests pointlio_offline trace_preprocess_dump --cmake-args -DCATKIN_WHITELIST_PACKAGES="" > /out/build.log 2>&1 || { tail -40 /out/build.log; exit 1; }
+  catkin_make trace_tests pointlio_offline trace_preprocess_dump pointlio_trace_replay --cmake-args -DCATKIN_WHITELIST_PACKAGES="" > /out/build.log 2>&1 || { tail -40 /out/build.log; exit 1; }
   /ws/devel/lib/point_lio/trace_tests
   repo=/ws/src/point_lio
   python3 -B "$repo/tests/trace/make_trace_inputs.py" cut /input/avia-quick-shack.plin /out/synthetic.plin 15
@@ -190,8 +190,11 @@ with open("/out/synthetic.plin","rb") as source,open("/out/repeated-imu.plin","w
 PYMUTATE
   mkdir /out/modified-off /out/modified-full
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-off --dump-params /out/modified-off/params.txt > /out/modified-off/run.log 2>&1
-  success=("${args[@]}");success[2]=/out/modified-full/trace.bin
+  modified_sha=$(sha256sum /out/modified.plin | cut -d" " -f1)
+  success=("${metadata[@]}" --trace-config-sha256 "$config_sha" --trace-input-sha256 "$modified_sha")
+  success[2]=/out/modified-full/trace.bin
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-full "${success[@]}" --trace-no-thin --dump-params /out/modified-full/params.txt > /out/modified-full/run.log 2>&1
+  python3 -B "$repo/tests/trace/test_trace_replay.py" /ws/devel/lib/point_lio/pointlio_trace_replay /out "$config"
   /ws/devel/lib/point_lio/trace_preprocess_dump /out/modified.plin "$config" /out/modified.dump
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/modified-off/$file /out/modified-full/$file; done
   for name in repeated-off repeated-full repeated-divergence; do

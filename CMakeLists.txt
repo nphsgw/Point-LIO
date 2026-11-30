@@ -101,6 +101,18 @@ add_executable(pointlio_offline src/offline_main.cpp src/harness_input.cpp src/y
 target_link_libraries(pointlio_offline ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} ${YAML_CPP_LIBRARIES})
 target_include_directories(pointlio_offline PRIVATE ${PYTHON_INCLUDE_DIRS} ${YAML_CPP_INCLUDE_DIR})
 
+find_package(OpenSSL QUIET)
+if(OPENSSL_FOUND)
+  add_executable(pointlio_trace_replay tests/trace/trace_replay.cpp src/harness_input.cpp src/yaml_params.cpp
+                  ${POINTLIO_CORE_SOURCES})
+  target_link_libraries(pointlio_trace_replay ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES}
+                        ${YAML_CPP_LIBRARIES} ${OPENSSL_CRYPTO_LIBRARY})
+  target_include_directories(pointlio_trace_replay PRIVATE src ${PYTHON_INCLUDE_DIRS}
+                             ${YAML_CPP_INCLUDE_DIR} ${OPENSSL_INCLUDE_DIR})
+else()
+  message(STATUS "pointlio_trace_replay requires OpenSSL development files")
+endif()
+
 add_executable(trace_preprocess_dump tests/trace/preprocess_dump.cpp src/harness_input.cpp src/yaml_params.cpp
                 ${POINTLIO_CORE_SOURCES})
 target_link_libraries(trace_preprocess_dump ${catkin_LIBRARIES} ${PCL_LIBRARIES} ${PYTHON_LIBRARIES} ${YAML_CPP_LIBRARIES})
