@@ -26,6 +26,14 @@ ImuProcess::ImuProcess()
 
 ImuProcess::~ImuProcess() {}
 
+void ImuProcess::restore_initialization(bool first, int iterations, const V3D &acc, const V3D &gyr)
+{
+  b_first_frame_ = first;
+  init_iter_num = iterations;
+  mean_acc = acc;
+  mean_gyr = gyr;
+}
+
 void ImuProcess::Reset() 
 {
   ROS_WARN("Reset ImuProcess");

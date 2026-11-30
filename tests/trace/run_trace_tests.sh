@@ -219,8 +219,11 @@ Path(sys.argv[2]).write_text(text)
 PYMAPCONFIG
   mkdir /out/map20000-off /out/map20000-full
   OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/map20000.yaml /out/map20000-off --dump-params /out/map20000-off/params.txt > /out/map20000-off/run.log 2>&1
-  success=("${args[@]}");success[2]=/out/map20000-full/trace.bin
+  map_config_sha=$(sha256sum /out/map20000.yaml | cut -d" " -f1)
+  success=("${metadata[@]}" --trace-config-sha256 "$map_config_sha" --trace-input-sha256 "$input_sha")
+  success[2]=/out/map20000-full/trace.bin
   OMP_NUM_THREADS=1 "$bin" /out/synthetic.plin /out/map20000.yaml /out/map20000-full "${success[@]}" --trace-no-thin --dump-params /out/map20000-full/params.txt > /out/map20000-full/run.log 2>&1
+  python3 -B "$repo/tests/trace/test_trace_replay_frontend.py" /ws/devel/lib/point_lio/pointlio_trace_replay /out "$config"
   for file in traj.tum odom.bin cloud.bin cloud_frames.txt params.txt; do cmp /out/map20000-off/$file /out/map20000-full/$file; done
   # A coarse voxel size leaves at most four Avia octants: S8 must record
   # called=false without an OUT, while keeping all ordinary outputs identical.

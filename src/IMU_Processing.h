@@ -36,6 +36,7 @@ class ImuProcess
   
   void Reset();
   void Process(const MeasureGroup &meas, PointCloudXYZI::Ptr pcl_un_);
+  void restore_initialization(bool first, int iterations, const V3D &acc, const V3D &gyr);
   void set_gyr_cov(const V3D &scaler);
   void set_acc_cov(const V3D &scaler);
   void Set_init(Eigen::Vector3d &tmp_gravity, Eigen::Matrix3d &rot, uint8_t* branch=nullptr);
