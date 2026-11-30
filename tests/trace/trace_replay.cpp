@@ -112,14 +112,15 @@ public:
             record_.group = u32(fields.data() + 10);
             const uint32_t size = u32(fields.data() + 14);
             if (record_.call != count_) throw record_.error("trace call is not contiguous from zero");
+            if (record_.stage != Terminal &&
+                (record_.stage == 0 || record_.stage > 15 || record_.call == trace::NONE))
+                throw record_.error("invalid trace record framing");
+            check_kind_and_pair();
             if (record_.stage == Terminal)
             {
                 read_terminal(size);
                 return;
             }
-            if (record_.stage == 0 || record_.stage > 15 || record_.kind < In ||
-                record_.kind > Event || record_.call == trace::NONE)
-                throw record_.error("invalid trace record framing");
             ++count_;
 
             // Later stages are traversed without retaining their payloads.
@@ -174,6 +175,33 @@ private:
     trace::Header header_;
     Record record_;
     uint32_t count_ = 0;
+    uint8_t pending_stage_ = 0;
+    uint32_t pending_frame_ = trace::NONE, pending_group_ = trace::NONE;
+
+    void check_kind_and_pair()
+    {
+        const auto stage = record_.stage;
+        const auto kind = record_.kind;
+        const bool event_stage = stage == S1a || stage == S1b || stage == 14 || stage == Terminal;
+        if (event_stage ? kind != Event : (stage == 3 ? kind != Out : kind != In && kind != Out))
+            throw record_.error("invalid kind for trace stage");
+
+        // A missing half of one of these pairs would discard recorded replay state.
+        if (pending_stage_)
+        {
+            if (stage != pending_stage_ || kind != Out || record_.frame != pending_frame_ ||
+                record_.group != pending_group_)
+                throw record_.error("expected the matching OUT for " + std::string(stage_name(pending_stage_)));
+            pending_stage_ = 0;
+        }
+        else if (stage == S3a || stage == S4g)
+        {
+            if (kind != In) throw record_.error("OUT without matching IN");
+            pending_stage_ = stage;
+            pending_frame_ = record_.frame;
+            pending_group_ = record_.group;
+        }
+    }
 
     void read_exact(void* bytes, size_t size)
     {
@@ -277,6 +305,7 @@ void restore_frame(TraceReader& reference, uint32_t frame, const AcceptedImus& a
 {
     // The compared S1b already left the correct queue for a frame without groups.
     // Each S4g IN replaces the snapshot. Restore only the last one in the frame.
+    const bool expect_imu_init = p_imu->imu_need_init_ && !Measures.imu.empty();
     Record last_group;
     bool seen_imu_init = false;
     while (reference.current().stage == S3a || reference.current().stage == S4g)
@@ -285,7 +314,7 @@ void restore_frame(TraceReader& reference, uint32_t frame, const AcceptedImus& a
         if (record.frame != frame) throw record.error("state belongs to a different frame");
         if (record.stage == S3a)
         {
-            if (seen_imu_init || last_group.stage || record.group != trace::NONE ||
+            if (!expect_imu_init || seen_imu_init || last_group.stage || record.group != trace::NONE ||
                 record.payload.size() != 54 || record.payload.back() > 1)
                 throw record.error("invalid S3a OUT initialization state");
             seen_imu_init = true;
@@ -299,6 +328,8 @@ void restore_frame(TraceReader& reference, uint32_t frame, const AcceptedImus& a
         }
         reference.advance();
     }
+    if (expect_imu_init && !seen_imu_init)
+        throw reference.current().error("missing S3a OUT for frame " + std::to_string(frame));
     if (!last_group.stage) return;
 
     const auto* queue = last_group.payload.data() + 32;

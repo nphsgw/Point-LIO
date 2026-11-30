@@ -55,6 +55,31 @@ def mutate(source, destination, select):
         raise AssertionError('no record matched the mutation')
 
 
+def omit_first_imu_initialization(source, destination):
+    with source.open('rb') as reader, destination.open('wb') as writer:
+        tf.read_header(reader)
+        header_size = reader.tell()
+        reader.seek(0)
+        writer.write(tf.exact(reader, header_size))
+        removed = 0
+        while True:
+            stage, kind, call, frame, group, length = RECORD_HEADER.unpack(tf.exact(reader, RECORD_HEADER.size))
+            payload = tf.exact(reader, length)
+            if stage == 5 and frame == 0:
+                if kind == 2:
+                    assert payload[53] == 1, 'selected initialization must keep its flag true'
+                removed += 1
+                continue
+            if stage == 255:
+                assert removed == 2
+                reason, count = struct.unpack('<BI', payload)
+                payload = struct.pack('<BI', reason, count - removed)
+            writer.write(RECORD_HEADER.pack(stage, kind, call - removed, frame, group, length))
+            writer.write(payload)
+            if stage == 255:
+                break
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -91,18 +116,38 @@ def main():
         call = mutate(normal, changed, lambda s, k, c, p:
                       (53, b'\x01') if (s, k) == (5, 2) and p[53] == 0 else None)
         with normal.open('rb') as stream:
-            next_call = next(next_call for stage, _, next_call, _, _, _ in records(stream)
-                             if next_call > call and stage == 2)
-        run(args.binary, plin, args.config, changed, error=f'call={next_call} S1b')
+            after_init_call = next(n for stage, _, n, _, _, _ in records(stream)
+                                   if n > call and stage == 2)
+        run(args.binary, plin, args.config, changed, error=f'call={after_init_call} S1b')
+
+        # An initialization OUT must be present even if its flag stays true.
+        shutil.copyfile(normal, changed)
+        with normal.open('rb') as stream:
+            for stage, kind, call, _, _, length in records(stream):
+                start = stream.tell()
+                if (stage, kind) == (5, 2) and tf.exact(stream, length)[53] == 1:
+                    kind_offset = start - RECORD_HEADER.size + 1
+                    break
+            else:
+                raise AssertionError('no S3a OUT with continued initialization')
+        for bad_kind in (3, 1):
+            with changed.open('r+b') as stream:
+                stream.seek(kind_offset)
+                stream.write(bytes((bad_kind,)))
+            run(args.binary, plin, args.config, changed, error=f'call={call} S3a')
+
+        omit_first_imu_initialization(normal, changed)
+        run(args.binary, plin, args.config, changed, error='missing S3a OUT')
 
         # Keep the queue snapshot well formed, but use the wrong accepted IMU
         # as imu_last in the final S4g IN. S1b must see the wrong identifier.
         last_group = None
         with normal.open('rb') as stream:
-            for stage, kind, next_call, _, _, _ in records(stream):
+            for stage, kind, call, _, _, _ in records(stream):
                 if (stage, kind) == (12, 1):
-                    last_group = next_call
+                    last_group = call
                 elif stage == 2 and last_group is not None:
+                    after_queue_call = call
                     break
             else:
                 raise AssertionError('no S1b follows the last S4g IN of a frame')
@@ -114,7 +159,18 @@ def main():
             return 32, payload[36:40]
 
         mutate(normal, changed, wrong_last)
-        run(args.binary, plin, args.config, changed, error=f'call={next_call} S1b')
+        run(args.binary, plin, args.config, changed, error=f'call={after_queue_call} S1b')
+
+        shutil.copyfile(normal, changed)
+        with changed.open('r+b') as stream:
+            for stage, kind, call, _, group, _ in records(stream):
+                if (stage, kind, call) == (12, 2, last_group + 1):
+                    stream.seek(stream.tell() - RECORD_HEADER.size + 10)
+                    stream.write(struct.pack('<I', group + 1))
+                    break
+            else:
+                raise AssertionError('no S4g OUT follows the selected S4g IN')
+        run(args.binary, plin, args.config, changed, error=f'call={call} S4g')
 
         shutil.copyfile(normal, changed)
         with changed.open('r+b') as stream:
