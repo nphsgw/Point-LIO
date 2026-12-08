@@ -1,8 +1,9 @@
-"""Check J2 links or the trace portion of J5 in a PLTRACE v6 trace."""
+"""Compare J1 calls, check J2 links, or inspect J5 in PLTRACE v6 traces."""
 import argparse
 from collections import Counter
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import sys
@@ -17,6 +18,163 @@ COV_SIZE = struct.calcsize('<900d')
 EMPTY_HASH = tf.xxhash64(b'')
 STATE_FIELDS = ('pos', 'rot', 'offset_R_L_I', 'offset_T_L_I', 'vel', 'omg',
                 'acc', 'gravity', 'bg', 'ba')
+
+
+RECORD_HEADER = struct.Struct('<BBIIII')
+UINT32 = struct.Struct('<I')
+FLOAT64 = struct.Struct('<d')
+QUEUE_FIELDS = 'I:imu_last I:imu_next I:imu_deque_front I:imu_deque_count'
+
+
+def j1_layout(offset, fields):
+    """The contiguous J1 fields of a v6 payload, in wire order."""
+    start = offset
+    names = []
+    floating = []
+    for field in fields.split():
+        fmt, name = field.split(':')
+        size = struct.calcsize('<' + fmt)
+        names.append((offset - start, size, name))
+        if fmt == 'd':
+            floating.append(offset - start)
+        offset += size
+    return start, offset, tuple(names), tuple(floating)
+
+
+J1_LAYOUTS = {
+    (3, 2): j1_layout(4, 'I:point_count'),
+    (8, 1): j1_layout(0, 'B:is_first_frame i:idx i:k d:time_current '
+                        'd:time_predict_last_const d:time_update_last ' + QUEUE_FIELDS),
+    (8, 2): j1_layout(0, QUEUE_FIELDS + ' d:time_predict_last_const d:time_update_last'),
+    (9, 1): j1_layout(16, 'd:time_predict_last_const I:imu_rec d:imu_time'),
+    (9, 2): j1_layout(0, 'd:dt d:time_predict_last_const'),
+    (10, 1): j1_layout(16 + COV_SIZE, 'I:imu_rec d:imu_time d:time_update_last'),
+    (10, 2): j1_layout(0, 'd:dt_cov d:time_update_last'),
+    (12, 1): j1_layout(16, 'd:time_predict_last_const d:time_current ' + QUEUE_FIELDS),
+    (12, 2): j1_layout(0, 'd:dt d:time_predict_last_const'),
+    (14, 3): j1_layout(8, 'd:lidar_end_time I:sec I:nsec'),
+}
+S1A_LAYOUTS = tuple(j1_layout(0, 'I:rec B:type B:result' + tail)
+                    for tail in ('', ' I:sec I:nsec'))
+S1B_LAYOUTS = {
+    (first, added): j1_layout(0, 'I:lidar_rec I:trigger_rec d:lidar_beg_time d:lidar_end_time '
+                               'B:imu_need_init B:first_frame' +
+                               (' d:G_m_s2 d:gravity_x d:gravity_y d:gravity_z' if first else '') +
+                               ' I:added' + (' I:added_first' if added else '') + ' ' + QUEUE_FIELDS)
+    for first in (0, 1) for added in (False, True)
+}
+S2B_COUNT = j1_layout(0, 'I:point_count')
+S7_SEQUENCE = j1_layout(0, 'I:s7')
+S7_LAYOUTS = tuple(j1_layout(offset, 'i:idx i:k I:point_count') for offset in (21, 21 + COV_SIZE))
+S8_LAYOUTS = tuple(j1_layout(0, fields) for fields in ('B:called', 'B:called I:point_count'))
+
+
+def j1_sections(stage, kind, payload):
+    key = (stage, kind)
+    layout = J1_LAYOUTS.get(key)
+    if layout is not None:
+        return (layout,)
+    if stage == 1:
+        return (S1A_LAYOUTS[payload[4:6] == b'\0\0'],)
+    if stage == 2:
+        first = payload[25]
+        if first not in (0, 1):
+            raise ValueError('invalid S1b first-frame flag')
+        added, = UINT32.unpack_from(payload, 26 + first * 32)
+        return (S1B_LAYOUTS[first, added != 0],)
+    if key == (4, 2):
+        points, = UINT32.unpack_from(payload)
+        start = 4 + PL_SIZE * points
+        groups, = UINT32.unpack_from(payload, start)
+        return S2B_COUNT, (start, start + 4 * (1 + groups), ((0, 4, 'time_seq_count'),), ())
+    if key == (13, 1):
+        present = payload[20]
+        if present not in (0, 1):
+            raise ValueError('invalid S7 covariance flag')
+        return S7_SEQUENCE, S7_LAYOUTS[present]
+    if key == (15, 1):
+        called = payload[0]
+        if called not in (0, 1):
+            raise ValueError('invalid S8 called flag')
+        return (S8_LAYOUTS[called],)
+    return ()
+
+
+def j1_record(stream, call, side):
+    try:
+        stage, kind, number, frame, group, length = RECORD_HEADER.unpack(tf.exact(stream, RECORD_HEADER.size))
+        if number != call or number == tf.NONE:
+            raise ValueError(f'expected contiguous call {call}, got {number}')
+        kinds = (3,) if stage in (1, 2, 14, 255) else (2,) if stage == 3 else (1, 2)
+        if (stage != 255 and not 1 <= stage <= 15) or kind not in kinds:
+            raise ValueError('invalid record stage/kind')
+        if stage == 255 and (frame, group, length) != (tf.NONE, tf.NONE, 5):
+            raise ValueError('invalid terminal framing')
+        return (stage, kind, frame, group), tf.exact(stream, length)
+    except ValueError as exc:
+        raise ValueError(f'call={call} {side}: {exc}') from exc
+
+
+def j1_location(identity, call):
+    stage, kind, frame, group = identity
+    if stage == 255:
+        return f'call={call} terminal'
+    return tf.record_location(stage, kind, call, frame, group)
+
+
+def j1_projection(record, call):
+    identity, payload = record
+    try:
+        sections = j1_sections(*identity[:2], payload)
+        fields = []
+        for start, end, names, floating in sections:
+            if end > len(payload):
+                raise ValueError('truncated J1 fields')
+            data = payload[start:end]
+            for offset in floating:
+                if math.isnan(FLOAT64.unpack_from(data, offset)[0]):
+                    name = next(name for at, _, name in names if offset == at)
+                    raise ValueError(f'{name}: NaN in J1 field')
+            fields.append(data)
+        return sections, fields
+    except (ValueError, IndexError, struct.error) as exc:
+        raise ValueError(f'{j1_location(identity, call)}: {exc}') from exc
+
+
+def check_j1(reference, candidate):
+    """Compare complete self-running traces one call at a time."""
+    expected = tf.read_header(reference)
+    actual = tf.read_header(candidate)
+    if expected['mode'] or actual['mode']:
+        raise ValueError('J1 requires two full traces')
+    for field in ('input_sha256', 'config_sha256', 'threads'):
+        if expected[field] != actual[field]:
+            raise ValueError(f'{field} differs between trace headers')
+    call = odometry = 0
+    while True:
+        left = j1_record(reference, call, 'reference')
+        right = j1_record(candidate, call, 'candidate')
+        identity = left[0]
+        if identity != right[0]:
+            raise ValueError(f'{j1_location(identity, call)}: candidate has {j1_location(right[0], call)}')
+        if identity[0] == 255:
+            for side, stream, payload in (('reference', reference, left[1]), ('candidate', candidate, right[1])):
+                reason, count = struct.unpack('<BI', payload)
+                if reason != 0 or count != call or stream.read(1):
+                    raise ValueError(f'call={call} terminal: invalid or abnormal {side} termination '
+                                     f'(reason={reason}, count={count})')
+            return dict(records=call, odometry=odometry, mismatches=0)
+        layouts, fields = j1_projection(left, call)
+        _, other = j1_projection(right, call) if left[1] != right[1] else (layouts, fields)
+        if fields != other:
+            for (_, _, names, _), first, second in zip(layouts, fields, other):
+                if first == second:
+                    continue
+                name = next((name for offset, size, name in names
+                             if first[offset:offset + size] != second[offset:offset + size]), 'time_seq')
+                raise ValueError(f'{j1_location(identity, call)}: {name} differs')
+        odometry += identity[0] == 14
+        call += 1
 
 
 def same(actual, expected, link):
@@ -314,16 +472,25 @@ def check_j5(stream):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['j2', 'j5'])
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        'For a normal J1 verdict, first run trace_format.py check on both full traces. '
+        'J1 compares selected fields in call order.'))
+    parser.add_argument('command', choices=['j1', 'j2', 'j5'])
     parser.add_argument('trace', type=Path)
+    parser.add_argument('candidate', type=Path, nargs='?', help='candidate trace for J1')
     parser.add_argument('--config', type=Path, help='YAML used to record the trace (required for J2)')
     args = parser.parse_args()
     if args.command == 'j2' and args.config is None:
         parser.error('j2 requires --config')
+    if (args.command == 'j1') != (args.candidate is not None):
+        parser.error('only j1 requires a candidate trace')
     try:
         with args.trace.open('rb') as stream:
-            if args.command == 'j2':
+            if args.command == 'j1':
+                with args.candidate.open('rb') as candidate:
+                    result = check_j1(stream, candidate)
+                result['candidate_bytes'] = args.candidate.stat().st_size
+            elif args.command == 'j2':
                 result = check_j2(stream, args.config)
                 result['mismatches'] = 0
             else:
