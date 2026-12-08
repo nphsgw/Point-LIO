@@ -337,6 +337,7 @@ PYCOUNTS
 python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 96
 python3 -B "$repo/tests/trace/test_compare_j1.py"
 python3 -B "$repo/tests/trace/test_compare_j1.py" --trace "$out/full-thin/trace.bin"
+python3 -B "$repo/tests/trace/test_j2_injections.py"
 python3 -B "$repo/tests/trace/test_trace_step9.py"
 python3 -B "$repo/tests/trace/test_trace_step9.py" --integration "$out" \
   --config "$repo/eval/config/canonical/avia-quick-shack.yaml" --lidar-rec 64

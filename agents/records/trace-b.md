@@ -445,3 +445,22 @@ Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。�
 - 3入力とも S4i の時刻と dt、S1b の境界と S9 の丸め前後の時刻がそれぞれ +1 ms ずれることを確認した。読み飛ばし後の IMU は合成入力290→289、Avia 9,953→9,952、Ouster 19,902→19,901で、LiDAR の件数はそれぞれ15、491、1,991で一致した。
 - 開発用2本は、実行中にスクリプトを更新したため、トレース生成後のホスト側の処理が終了2で中断した。生成済みの記録に最終版の検証処理を実行し直した。Avia は基準と無注入対照の両方が形式検証を通った。Ouster は基準の形式検証が終了0で、無注入対照の完全トレース全体が基準にバイト一致した。
 - 最終版の `run_j1_injections.sh` を新しい出力先で合成入力に対して通しで実行し、終了0を確認した。R4 の判定は通過。トレーステスト一式のシェルは構文検査を実施し、追加した J1 の契約テストは固定イメージが生成した合成トレースで直接実行した。
+
+
+## 手順15の実装と独立レビュー(2026-12-08)
+
+- 基点 `5f1f9a0`(`dev` へ手順14を取り込んだ後、`feat/trace-step15`)から作業し、固定イメージ `sha256:4ffccd043d071a088d7b09e80eb78cbef3b61d777e2b4f146768bac3def2dead`、`--network none`、`OMP_NUM_THREADS=1` で検証した。開発用 PLIN 2本の正準 SHA256 一致を確認した。
+- 一時コピーの `src/laserMapping.cpp` へ、実計算の段階入力を本来の出力元より1つ前の出力へ差し替える5種の配線注入(`s2b-points`・`s6-imu`・`s4g-cov`・`s7-state`・`s9-state`)を入れた(`tests/trace/prepare_j2_injections.py`)。ターゲット選定と検証(`tests/trace/check_j2_injections.py`)、実行ラッパ(`tests/trace/run_j2_injections.sh`)、単体テスト(`tests/trace/test_j2_injections.py`)を追加し、`tests/trace/run_trace_tests.sh` に単体テストを組み込んだ。
+- 単体テストを先に書いて Red(失敗1件・エラー3件)を確認してから実装した。初回 R3 独立レビューでは必須2件(`odom.bin` の1レコード長を64バイトと誤認していた点と、`s9_index >= 1` を含む352バイト形式のテスト不足)、推奨3件(無注入対照と基準の J1・4出力ファイル比較、負例・CLI テスト追加、`group`/`frame`/ヘッダ条件一致の照合)、軽微0件の指摘を受けた。すべて修正した後の独立再レビュー(R3)では必須0件・推奨0件・軽微2件となり、軽微2件(`verify_s9_odom` の `index < 0`・レコード種別・ペイロード長検査と、ヘッダ不一致・タイムスタンプ不一致の負例テスト)も反映した。
+- 固定イメージで生成した無注入対照は、3入力すべてで J2 不一致0件、基準に対する J1 不一致0件、および `traj.tum`・`odom.bin`・`cloud.bin`・`cloud_frames.txt` のビット一致を確認した(合成: 43,575レコード・処理フレーム11、Avia 全区間: 2,477,386レコード・処理フレーム487、Ouster 全区間: 28,661,844レコード・処理フレーム1,985)。
+- 5種の配線注入は3入力すべてで終端まで完走し、`trace_format.py check` を通過したうえで、該当 `call` に1つ前の出力が渡されたことと、`compare_trace.py j2` が次の最初の不一致で終了1になることを確認した。`s9-state` は3入力とも `odom.bin`(352バイト/件、`s9_index=0`)の姿勢が基準から変化し、注入後の S9 EV ペイロードと一致することを確認した。
+
+| 注入 | 合成入力・Avia 全区間 | Ouster 全区間 |
+| --- | --- | --- |
+| `s2b-points`(1つ前の処理フレームの S2a 出力を S2b へ) | `call=4136 S2b IN frame=4 group=-` (`point count`) | `call=7722 S2b IN frame=7 group=-` (`point count`) |
+| `s6-imu`(1つ前の S6 の IMU 値を S6 へ) | `call=348 S6 IN frame=3 group=37` (`IMU angular/acceleration`) | `call=1117 S6 IN frame=6 group=166` (`IMU angular/acceleration`) |
+| `s4g-cov`(直前の S6 前の共分散を S4g へ) | `call=236 S4g IN frame=3 group=19` (`covariance hash`) | `call=423 S4g IN frame=6 group=51` (`covariance hash`) |
+| `s7-state`(直前の S4g 前の状態を S7 へ) | `call=124 S7 IN frame=3 group=1` (`state hash`) | `call=119 S7 IN frame=6 group=1` (`state hash`) |
+| `s9-state`(最終 S7 前の状態を S9 へ) | `call=4104 S9 EV frame=3 group=-` (`state hash`) | `call=7705 S9 EV frame=6 group=-` (`state hash`) |
+
+- 最終版 `run_j2_injections.sh` は合成入力に対して新しい出力先で通し実行して終了0を確認した。Avia・Ouster 全区間は固定イメージで生成済みのトレースに対して最終版の対照比較(J1・4出力ファイル `cmp`)および352バイト版 `verify-s9-odom` を適用して通過を確認した。単体テスト(`test_j2_injections.py` 6件、`test_compare_trace.py` 15件、`test_compare_j1.py` 10件)、シェル構文検査、文書検査を通過した。`run_trace_tests.sh` 全体と `src/` の再テスト(`math_tests` 等、`src/` は未変更)は今回再実行していない。
