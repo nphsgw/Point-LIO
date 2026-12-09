@@ -494,3 +494,26 @@ Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。�
   - `fixed-perturb` は結合注入で f64 相対 `1e-9`(S4g)を確認し、f32 `4 ulp` 摂動は単体テスト(`test_compare_j3_j4.py`)で確認した。全段階に対する固定摂動の確認は、各範囲の `(a, r)` 登録後の再確認で実施する(要確認3)。
   - Ouster 全区間の `j5-*-nan-cov` は、先頭付近の共分散 NaN 注入により以降の全点が同一の不正格子セルへ集中して探索が $O(N^2)$ に劣化し、10時間超の途中でキャンセルされたため未完走(J5 の `nan-cov` は合成入力・Avia 全区間で確認済み、Ouster は `nan-state` で完全・発散検査の一致を確認済み)。
   - 最終版 `run_j345_injections.sh` は合成入力で通し実行して終了0を確認した。Avia・Ouster 全区間は生成済みトレースに対して最終版の比較・アサートを実行して通過を確認した。単体テスト(`test_compare_j3_j4.py` 7件、`test_compare_trace.py` 15件、`test_compare_j1.py` 10件、`test_j2_injections.py` 6件)、シェル構文検査、文書検査を通過した。`run_trace_tests.sh` 全体と `src/` 関連テスト(`math_tests` 等、`src/` は未変更)は今回再実行していない。
+
+
+## 手順17の最終検証と回帰確認(2026-12-09)
+
+判定に使う B のコミット `bf8afe6`(`feat/trace-step17`、作業ツリークリーン `git_dirty=0`)で、固定イメージ `point-lio-noetic:latest` = `:pinned`(`sha256:4ffccd043d071a088d7b09e80eb78cbef3b61d777e2b4f146768bac3def2dead`)、`OMP_NUM_THREADS=1` にて最終検証と回帰確認を実施した。出力先は `~/data/slamrun-runs/trace-step17-bf8afe6/`。
+
+- **完了条件1・記録の決定性・形式検証**(両 bag、基準は手順0 `~/data/slamrun-runs/trace-base-3747389/<ID>`):
+  - `avia-quick-shack`: `off`・`full-1`・`full-2`・`div-1`・`div-2` の全5実行で、5出力ファイル(`traj.tum`・`odom.bin`・`cloud.bin`・`cloud_frames.txt`・`params.txt`)が基準と SHA256 ビット一致、`image_id` 一致、`git_head=bf8afe6`・`git_dirty=0`。`full-1` と `full-2` の `trace.bin`(1,056,762,560 B、`sha256=fa1cd1d191b13ceee0a7b452bfb7a0d474c1fd0a42062a99e22f5f033153c8ed`)および `div-1` と `div-2` の `trace.bin`(16,621,203 B、`sha256=9fb7b5fd2ef830cf0246f364d0e3a312de8c41a69bf8f4196d9a98e8b82d4681`)がそれぞれバイト一致。`full-1`・`div-1` とも `trace_format.py check` 終了 0。
+  - `ouster-nc-quad-easy`: `off`・`full-1`・`full-2`・`div-1`・`div-2` の全5実行で、5出力ファイルが基準と SHA256 ビット一致、`image_id` 一致、`git_head=bf8afe6`・`git_dirty=0`。`full-1` と `full-2` の `trace.bin`(9,325,740,648 B、`sha256=73ff1fdd562bcdc580281a23b246e119e99c1cbc17d26b2c0516a4ab8dc60bb6`)および `div-1` と `div-2` の `trace.bin`(191,237,403 B、`sha256=b6632db251fafe9693c797be6d86afd547a74a49f36bb8e11691b740d0cce099`)がそれぞれバイト一致。`full-1`・`div-1` とも `trace_format.py check` 終了 0。
+- **回帰確認**:
+  - `golden/math/SHA256SUMS`: 全13ファイル一致。
+  - `tests/trace/run_trace_tests.sh`: 終了 0(`trace_tests` 27件、`test_trace_format.py` 96件、`test_compare_j1.py` 10件 + J1 契約122+3件、`test_j2_injections.py` 6件、`test_compare_j3_j4.py` 7件、`test_trace_step9.py` 8件 + 契約15段階 + BL-017)。単独実行の `tests/trace/test_compare_trace.py` 15件も終了 0。
+  - `tests/math/run_math_tests.sh`: 終了 0(`math_tests` 30件、`ub_tests` 3件)。
+  - `tests/math/run_math_golden.sh check`: 終了 0(13項目すべて `ok`)。
+  - `tests/harness/run_cpp_tests.sh`: 終了 0(T5・T6・T13 `ALL PASSED`)。
+- **ROS 経路の回帰確認(T8)**(`OMP_NUM_THREADS=1 eval/run_cpp.sh` 両 bag 各10回、基準は手順0 `~/data/slamrun-runs/trace-base-ros-3747389/<ID>/run01`):
+  - `avia-quick-shack`: 10回すべて `image_id` 一致、`git_head=bf8afe6`・`git_dirty=0`、`loop back` 0件、`traj.tum` SHA256(`9bae6cd8c014a6a1…`)が基準とビット一致。`check_runs.py t8` は10回すべて `exact=True poses=487 first_diff=None ATE=5.238e-17 RPE10m_t=6.939e-18 RPE10m_r=0.000e+00 RPE10f_t=7.451e-18 RPE10f_r=0.000e+00` で `PASSED`。
+  - `ouster-nc-quad-easy`: 10回すべて `image_id` 一致、`git_head=bf8afe6`・`git_dirty=0`、`loop back` 0件、`traj.tum` SHA256(`a0752eec20114462…`)が基準とビット一致。`check_runs.py t8` は10回すべて `exact=True poses=1985 first_diff=None` であったが、`ATE=7.385e-15`・`RPE10m_t=6.902e-16`・`RPE10f_t=1.183e-16` が `check_runs.py` 内の A 基準 `TAU`(`6.602e-15`・`6.733e-16`・`1.051e-16`)を超過し終了 1(`FAILED`)となった。手順0基準 `run01` 同士の自己比較でもまったく同じ値で `FAILED` となることを確認しており、B の軌跡に対する `evo` 計算の丸め誤差によるものである(`TAU` は人の承認なしに変更しないため未変更のまま)。
+- **仕様 §9 の実測値**(`bf8afe6` の `full-1/trace.bin` より):
+  - `avia-quick-shack`: 1,056,762,560 B(2,477,386 レコード)、S2b フレーム 490(処理フレーム 487)、ダウンサンプル後点数 `n'` 最小 0 / 中央値 654.5 / 最大 1,674 / 合計 402,142、組(S0=S7) 400,712 件(間引き選択 7,614 件)、`dt_cov > 0` の IMU 更新(S5) 9,873 件。
+  - `ouster-nc-quad-easy`: 9,325,740,648 B(28,661,844 レコード)、S2b フレーム 1,991(処理フレーム 1,985)、ダウンサンプル後点数 `n'` 最小 0 / 中央値 6,637 / 最大 7,591 / 合計 12,808,029、組(S0=S7) 4,751,156 件(間引き選択 78,605 件)、`dt_cov > 0` の IMU 更新(S5) 19,847 件。
+- **文書・コマンド表の更新**: `AGENTS.md`(`CLAUDE.md`)の主要コマンド表に `run_trace.sh` とトレーステストを追記し、`docs/README.md`・`agents/plans/trace-b.md`・本記録を更新した。`python3 -B tests/docs/check_docs.py` と `test_check_docs.py` で整合性を確認した。
+- **未検証・持ち越し**: `agents/plans/trace-b.md` の「完了時に記録するもの」の「未検証の範囲」に集約した。

@@ -1,6 +1,6 @@
 # プラン: 内部トレースの B への実装
 
-状態: 承認済み(2026-11-01、人の判断)。2026-11-18 に実施記録を [agents/records/trace-b.md](../records/trace-b.md) に分け、決めたことと未完了の引き継ぎを10・11節に移した(人の判断。文言は変えていない)。別セッションのレビュー2回(1回目: 必須8件・推奨13件・軽微7件、2回目: 必須3件・推奨6件・軽微8件)を反映した。2回目の反映の後のレビューはしていない
+状態: 完了(2026-12-09。手順0〜17を完了。初版は 2026-11-01 承認済み、人の判断)。2026-11-18 に実施記録を [agents/records/trace-b.md](../records/trace-b.md) に分け、決めたことと未完了の引き継ぎを10・11節に移した(人の判断。文言は変えていない)。別セッションのレビュー2回(1回目: 必須8件・推奨13件・軽微7件、2回目: 必須3件・推奨6件・軽微8件)を反映した。2回目の反映の後のレビューはしていない
 元資料: [トレースの仕様](../../docs/trace-format.md)(v6、承認済み。第4.5節に段階のくくり出しを追記済み)、[計画書](../../docs/rust-reimplementation-verification-plan.md) §5、[事前登録](../../docs/metrics-preregistration.md)(判定 J1〜J5、判定5節の注入、実行条件)、[改訂案](../../docs/metrics-preregistration-revision-proposal.md) 第4節(注入の表)、[codex-handoff.md](../codex-handoff.md)
 
 行番号は `dev` の `3747389`(`src/`・`include/`・`CMakeLists.txt`・`eval/`・`tests/` は `085460f` と同じ)のもの。手順1のくくり出しで `process_measures` の行は動くので、この文書と仕様の行番号は改造の前のものとして読む。「仕様 §4.5」などの節の番号はトレースの仕様のもの。
@@ -192,7 +192,7 @@ B(C++)の `pointlio_offline` に、仕様のトレース(`trace.bin`。完全と
 - [x] 手順14 J1 の照合器と、J1 の注入。合成入力と開発用2本で検証し、独立再レビューを通過した([実施記録](../records/trace-b.md#手順14の修正と独立再レビュー2026-12-08))
 - [x] 手順15 J2 の注入(配線の誤り)。合成入力と開発用2本で5種の配線誤りを検証し、独立再レビューを通過した([実施記録](../records/trace-b.md#手順15の実装と独立レビュー2026-12-08))
 - [x] 手順16 J3・J4 の差の有無の比較(手順10〜13の道具を使う)と、J3・J4・J5 の注入。合成入力と開発用2本で検証し、独立再レビューを通過した([実施記録](../records/trace-b.md#手順16の実装と独立レビュー2026-12-09))
-- [ ] 手順17 判定に使う B のコミットで、完了条件1のすべてと記録の決定性(完全・発散の検査)を両 bag で取り直す。回帰の確認(数学の L1 とゴールデン出力、T5・T6・T13、T8)。仕様 §9 の未確定の点のうち測れたものを記録する。CLAUDE.md の主要コマンドの表に `run_trace.sh` と単体テストを足す。docs/README.md を直す
+- [x] 手順17 判定に使う B のコミット(`bf8afe6`)で、完了条件1のすべてと記録の決定性(完全・発散の検査)を両 bag で取り直し、回帰確認(トレース・数学 L1・数学ゴールデン・T5/T6/T13・T8)・仕様 §9 の実測記録・`AGENTS.md` と `docs/README.md` の更新を完了した([実施記録](../records/trace-b.md#手順17の最終検証と回帰確認2026-12-09))
 
 手順は前の手順に依存するので、並列にはしない。
 
@@ -208,6 +208,14 @@ B(C++)の `pointlio_offline` に、仕様のトレース(`trace.bin`。完全と
 | 文書 | リポジトリ直下 | `python3 -B tests/docs/check_docs.py` | — |
 
 完了時に実行結果と未検証の範囲を追記する。実行予定を、実行済みの結果として書かない。
+
+### 完了時の検証結果(`bf8afe6`、2026-12-09)
+
+詳細は[手順17の実施記録](../records/trace-b.md#手順17の最終検証と回帰確認2026-12-09)。固定イメージ `point-lio-noetic:latest` = `:pinned`(`sha256:4ffccd043d071a088d7b09e80eb78cbef3b61d777e2b4f146768bac3def2dead`)、`OMP_NUM_THREADS=1`、`git_dirty=0` で実行。
+
+- 完了条件1・記録の決定性: 両 bag とも無効・完全×2・発散検査×2 の全5出力ファイルが手順0基準(`trace-base-3747389`)と SHA256 ビット一致、`image_id` 一致。完全・発散検査の `trace.bin` は各2回バイト一致し、すべて `trace_format.py check` を通過。
+- 回帰テスト: `run_trace_tests.sh`(`trace_tests` 27件 + Python 96/10/6/7/8件 + 契約・BL-017)、`test_compare_trace.py`(15件)、`run_math_tests.sh`(`math_tests` 30件 + `ub_tests` 3件)、`run_math_golden.sh check`(13項目)、`run_cpp_tests.sh`(T5・T6・T13)すべて終了 0。
+- ROS 経路 T8(各10回、`trace-base-ros-3747389/<ID>/run01` 基準): 両 bag とも10回すべて `exact=True`、`first_diff=None`、`traj.tum` SHA256 ビット一致、`loop back` 0件。Avia は `check_runs.py t8` `PASSED`。Ouster は `check_runs.py t8` が `FAILED` となったが、A の軌跡由来の `TAU` に対する `evo` 丸め誤差の超過であり、手順0基準 `run01` 同士の自己比較でも同一値(`ATE=7.385e-15`, `RPE10m_t=6.902e-16`, `RPE10f_t=1.183e-16`)で `FAILED` になることを確認した(`TAU` は変更していない)。
 
 ## 8. スコープ外
 
@@ -331,7 +339,22 @@ B(C++)の `pointlio_offline` に、仕様のトレース(`trace.bin`。完全と
 
 ## 完了時に記録するもの
 
-- 改造したファイルと、記録のための分岐の数
-- 判定に使う B のコミット(記録の改造を入れた後。仕様 §8 の1)。タグを打つかは人の判断
-- 完了条件1〜3の結果(両 bag)、記録の量、手順8で数えた件数、手順0の T8 の基準の揺れ
-- 未検証の範囲(仕様 §9 の残り、退避の契約、OpenMP の並列の有無)
+- **改造したファイルと記録のための分岐の数**(`3747389..bf8afe6` のトレース関連コミット):
+  - 新規追加(2ファイル): `src/trace.h`、`src/trace.cpp`
+  - 既存変更(16ファイル): `CMakeLists.txt`、`include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp`、`include/ivox/ivox3d.h`、`include/ivox/ivox3d_node.hpp`、`src/Estimator.cpp`、`src/Estimator.h`、`src/IMU_Processing.cpp`、`src/IMU_Processing.h`、`src/laserMapping.cpp`、`src/li_initialization.cpp`、`src/li_initialization.h`、`src/mapping_core.h`、`src/offline_main.cpp`、`src/point_order.h`、`src/preprocess.cpp`、`src/preprocess.h`
+  - 記録のための分岐の数(本体既存ファイル内、新規 `src/trace.*` を除く): `if (g_trace ...)` トップレベル分岐 38か所(`src/li_initialization.cpp` 18、`src/laserMapping.cpp` 17、`src/IMU_Processing.cpp` 2、`src/offline_main.cpp` 1)、`g_trace->full()` 等の内側分岐 15か所(`src/laserMapping.cpp` 14、`src/offline_main.cpp` 1)、省略可能出力ポインタ等の分岐 22か所(`esekfom.hpp` 9、`src/preprocess.cpp` 4、`src/point_order.h` 3、`src/offline_main.cpp` 3、`src/Estimator.cpp` 2、`include/ivox/ivox3d.h` 1)。
+- **判定に使う B のコミット**: `bf8afe6`(`src/`・`include/`・`CMakeLists.txt`・`tests/trace/` の最終版。手順17のコミットは文書・コマンド表の更新のみ)。タグを打つかは人の判断。
+- **完了条件1〜3の結果(両 bag)**:
+  - 完了条件1・決定性: 手順17で `bf8afe6` にて両 bag の無効・完全×2・発散検査×2 を再確認し、すべて手順0基準とビット一致・2回バイト一致。
+  - 完了条件2: 手順10〜13で両 bag の全15段階(S1a〜S9・S8、間引き区間の共分散連鎖を含む)を再実行しビット一致を確認。隠れた状態を与えない負例で不一致を確認。
+  - 完了条件3: 手順14(J1 4種)・手順15(J2 配線5種)・手順16(J3 4種・J4 8種・J5 2種×2モード)で、合成入力・両 bag において形式検証通過のうえ期待した最初の不一致を検出することを確認(Ouster の `j5-*-nan-cov` は下記未検証)。
+- **記録の量・手順8の件数・仕様 §9 の実測値**(`bf8afe6`):
+  - Avia(`avia-quick-shack`): 完全 1,056,762,560 B(2,477,386 レコード)、発散検査 16,621,203 B。S2b フレーム 490(処理フレーム・S9 は 487)、ダウンサンプル後点数 `n'` は最小 0 / 中央値 654.5 / 最大 1,674 / 合計 402,142。組(S0=S7) 400,712 件(間引き選択 7,614 件)、`dt_cov > 0` の IMU 更新(S5) 9,873 件。
+  - Ouster(`ouster-nc-quad-easy`): 完全 9,325,740,648 B(28,661,844 レコード)、発散検査 191,237,403 B。S2b フレーム 1,991(処理フレーム・S9 は 1,985)、ダウンサンプル後点数 `n'` は最小 0 / 中央値 6,637 / 最大 7,591 / 合計 12,808,029。組(S0=S7) 4,751,156 件(間引き選択 78,605 件、うち有効点30以上 149/1,829、失敗1 83/83)、`dt_cov > 0` の IMU 更新(S5) 19,847 件。
+  - 仕様 §9 の第4.4節「隠れた状態の漏れ」は、手順10〜13の完了条件2で両 bag 全段階ビット一致を確認し漏れがないことを確かめた。
+- **手順0の T8 の基準の揺れ**: 手順0で両 bag 10回ずつ `traj.tum` の SHA256 が完全一致(揺れ0。ただし ouster 最初の run07 のみ `rosbag record` 失敗で取り直し)。手順17の `bf8afe6` でも両 bag 10回すべて手順0基準と `exact=True`・`traj.tum` ビット一致。
+- **未検証の範囲**:
+  - 仕様 §9 の残り: (a) OpenMP 有効ビルドで Eigen 行列積が並列になる大きさがあるか・和の順が変わるか(現行は `OMP_NUM_THREADS=1` 固定のため未計測)、(b) 既定容量 1,000,000 セルを埋めて iVox 退避を起こす合成入力(手順16は一時コピーのテスト用容量上書き `16 -> 15` で退避検出を確認、要確認6)、(c) S9 の比べ方と Shoemake 分岐の扱い(付録登録時に人の承認で確定)。
+  - 固定摂動 `fixed-perturb` の全段階・登録済み `(a, r)` での再確認(要確認3。各範囲の `(a, r)` 登録後に実施)。
+  - Ouster 全区間の `j5-*-nan-cov`(共分散 NaN 注入による近傍探索の $O(N^2)$ 劣化のため手順16で未完走。合成・Avia で確認済み)。
+  - T7・T9〜T12・T14 の B 基準での取り直し(スコープ外)。`check_runs.py` の `TAU` を B 基準に更新するかは未判断。
