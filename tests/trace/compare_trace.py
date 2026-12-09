@@ -1,4 +1,4 @@
-"""Compare J1 calls, check J2 links, or inspect J5 in PLTRACE v6 traces."""
+"""Compare J1/J3/J4 calls, check J2 links, or inspect J5 in PLTRACE v6 traces."""
 import argparse
 from collections import Counter
 import hashlib
@@ -175,6 +175,307 @@ def check_j1(reference, candidate):
                 raise ValueError(f'{j1_location(identity, call)}: {name} differs')
         odometry += identity[0] == 14
         call += 1
+
+
+def slice_bytes(payload, start, end, field_name):
+    """Return payload[start:end] after verifying slice bounds."""
+    if start < 0 or end < start or end > len(payload):
+        raise ValueError(f'{field_name}: truncated payload ({len(payload)} < {end})')
+    return payload[start:end]
+
+
+def j3_s7_discrete_points(payload, point_count):
+    """Extract only J3 fields from S7 OUT point details, excluding all exception floats."""
+    offset = 7
+    points = []
+    for _ in range(point_count):
+        slice_bytes(payload, offset, offset + 13, 'point_details')
+        offset += 12  # skip PQ (exception)
+        near_count = payload[offset]
+        if near_count > 5:
+            raise ValueError('invalid S7 neighbor count')
+        near_bytes = slice_bytes(payload, offset, offset + 1 + 4 * near_count, 'point_details')
+        offset += 1 + 4 * near_count
+        slice_bytes(payload, offset, offset + 8 * near_count + 1, 'point_details')
+        offset += 8 * near_count  # skip neighbor distances (exception)
+        has_next = payload[offset]
+        offset += 1 + (8 if has_next else 0)  # skip next_distance (exception)
+        slice_bytes(payload, offset, offset + 1, 'point_details')
+        has_outside = payload[offset]
+        offset += 1 + (8 if has_outside else 0)  # skip outside_distance (exception)
+        slice_bytes(payload, offset, offset + 1, 'point_details')
+        fitted = payload[offset]
+        offset += 1
+        plane = None
+        if fitted:
+            slice_bytes(payload, offset, offset + 1, 'point_details')
+            plane = payload[offset]
+            step = 1 + 16 + 4 + (4 if plane else 0)  # skip pabcd, residual, pd2 (exception)
+            slice_bytes(payload, offset, offset + step, 'point_details')
+            offset += step
+        slice_bytes(payload, offset, offset + 1, 'point_details')
+        accepted = payload[offset]
+        offset += 1
+        points.append((near_bytes, has_next, has_outside, fitted, plane, accepted))
+    return tuple(points), offset
+
+
+def j3_fields(stage, kind, payload, pending_n):
+    """Return ordered (field_name, comparable_value) pairs for J3 outputs (spec §4.3)."""
+    if kind != 2:
+        return ()
+    if stage == 3:  # S2a OUT
+        n, = UINT32.unpack_from(slice_bytes(payload, 0, 8, 'point_count'), 4)
+        curvatures = b''.join(slice_bytes(payload, 8 + i * 20 + 16, 8 + (i + 1) * 20, 'curvature') for i in range(n))
+        src_start = 8 + 20 * n
+        return (
+            ('point_count', n),
+            ('curvature', curvatures),
+            ('source_indices', slice_bytes(payload, src_start, src_start + 4 * n, 'source_indices')),
+        )
+    if stage == 4:  # S2b OUT
+        n_out, = UINT32.unpack_from(slice_bytes(payload, 0, 4, 'point_count'), 0)
+        curvatures = b''.join(slice_bytes(payload, 4 + i * 20 + 16, 4 + (i + 1) * 20, 'curvature') for i in range(n_out))
+        seq_start = 4 + 20 * n_out
+        groups, = UINT32.unpack_from(slice_bytes(payload, seq_start, seq_start + 4, 'time_seq'), 0)
+        seq_end = seq_start + 4 * (1 + groups)
+        return (
+            ('point_count', n_out),
+            ('curvature', curvatures),
+            ('time_seq', slice_bytes(payload, seq_start, seq_end, 'time_seq')),
+            ('voxel_assignment', slice_bytes(payload, seq_end, len(payload), 'voxel_assignment')),
+        )
+    if stage == 5:  # S3a OUT: mean_acc(24)+mean_gyr(24)+b_first(1)+N(4)+need_init(1)
+        return (
+            ('N', slice_bytes(payload, 49, 53, 'N')),
+            ('imu_need_init', slice_bytes(payload, 53, 54, 'imu_need_init')),
+        )
+    if stage == 6:  # S3b OUT: branch(1)+...
+        return (('branch', slice_bytes(payload, 0, 1, 'branch')),)
+    if stage == 7:  # S3c OUT: n*PW + created(1) + [first_pid(4)+count(4)+ev_n(4)+ev_n*16+hash(8)]
+        if pending_n is None:
+            raise ValueError('S3c OUT without IN')
+        off = 16 * pending_n
+        created = slice_bytes(payload, off, off + 1, 'created')[0]
+        if not created:
+            return (('created', created),)
+        ev_count, = UINT32.unpack_from(slice_bytes(payload, off + 9, off + 13, 'evicted_cells'), 0)
+        ev_end = off + 13 + 16 * ev_count
+        return (
+            ('created', created),
+            ('first_pid', slice_bytes(payload, off + 1, off + 5, 'first_pid')),
+            ('inserted_count', slice_bytes(payload, off + 5, off + 9, 'inserted_count')),
+            ('evicted_cells', slice_bytes(payload, off + 9, ev_end, 'evicted_cells')),
+            ('map_hash', slice_bytes(payload, ev_end, ev_end + 8, 'map_hash')),
+        )
+    if stage == 11:  # S6 OUT: satu_check(6) + ...
+        return (('satu_check', slice_bytes(payload, 0, 6, 'satu_check')),)
+    if stage == 13:  # S7 OUT
+        if pending_n is None:
+            raise ValueError('S7 OUT without IN')
+        points, _ = j3_s7_discrete_points(payload, pending_n)
+        return (
+            ('valid', slice_bytes(payload, 1, 2, 'valid')),
+            ('branch', slice_bytes(payload, 2, 3, 'branch')),
+            ('effective_count', slice_bytes(payload, 3, 7, 'effective_count')),
+            ('point_details', points),
+        )
+    if stage == 15:  # S8 OUT: count(4)+count*4+first_pid(4)+ev_count(4)+ev_count*16+hash(8)
+        count, = UINT32.unpack_from(slice_bytes(payload, 0, 4, 'inserted_indices'), 0)
+        idx_end = 4 + 4 * count
+        ev_count, = UINT32.unpack_from(slice_bytes(payload, idx_end + 4, idx_end + 8, 'evicted_cells'), 0)
+        ev_end = idx_end + 8 + 16 * ev_count
+        return (
+            ('inserted_indices', slice_bytes(payload, 0, idx_end, 'inserted_indices')),
+            ('first_pid', slice_bytes(payload, idx_end, idx_end + 4, 'first_pid')),
+            ('evicted_cells', slice_bytes(payload, idx_end + 4, ev_end, 'evicted_cells')),
+            ('map_hash', slice_bytes(payload, ev_end, ev_end + 8, 'map_hash')),
+        )
+    return ()
+
+
+def check_finite_bytes(data, fmt, field_name):
+    """Verify every float32 ('f') or float64 ('d') in data is finite."""
+    if not data:
+        return
+    item_size = 4 if fmt == 'f' else 8
+    if len(data) % item_size != 0:
+        raise ValueError(f'{field_name}: misaligned J4 payload ({len(data)} bytes)')
+    view = memoryview(data).cast(fmt)
+    for value in view:
+        if not math.isfinite(value):
+            raise ValueError(f'{field_name}: non-finite value in J4 field')
+
+
+def j4_fields(stage, kind, payload, pending_n):
+    """Return ordered (field_name, fmt, raw_bytes) tuples for J4 outputs (spec §4.3, §5.4)."""
+    if stage == 3 and kind == 2:  # S2a OUT
+        n, = UINT32.unpack_from(slice_bytes(payload, 0, 8, 'points'), 4)
+        return (('points', 'f', slice_bytes(payload, 8, 8 + PL_SIZE * n, 'points')),)
+    if stage == 4 and kind == 2:  # S2b OUT
+        n_out, = UINT32.unpack_from(slice_bytes(payload, 0, 4, 'points'), 0)
+        return (('points', 'f', slice_bytes(payload, 4, 4 + PL_SIZE * n_out, 'points')),)
+    if stage == 5 and kind == 2:  # S3a OUT
+        return (
+            ('mean_acc', 'd', slice_bytes(payload, 0, 24, 'mean_acc')),
+            ('mean_gyr', 'd', slice_bytes(payload, 24, 48, 'mean_gyr')),
+        )
+    if stage == 6 and kind == 2:  # S3b OUT
+        return (
+            ('state', 'd', slice_bytes(payload, 1, 1 + STATE_SIZE, 'state')),
+            ('cov', 'd', slice_bytes(payload, 1 + STATE_SIZE, 1 + STATE_SIZE + COV_SIZE, 'cov')),
+        )
+    if stage == 7 and kind == 2:  # S3c OUT
+        if pending_n is None:
+            raise ValueError('S3c OUT without IN')
+        return (('world_points', 'f', slice_bytes(payload, 0, 16 * pending_n, 'world_points')),)
+    if stage in (9, 12) and kind == 2:  # S4i OUT / S4g OUT
+        return (('state', 'd', slice_bytes(payload, 16, 16 + STATE_SIZE, 'state')),)
+    if stage == 10 and kind == 2:  # S5 OUT
+        cov_start = 16 + STATE_SIZE + 16
+        return (('cov', 'd', slice_bytes(payload, cov_start, cov_start + COV_SIZE, 'cov')),)
+    if stage == 11 and kind == 2:  # S6 OUT
+        state_start = 6 + 48
+        cov_start = state_start + STATE_SIZE + 16
+        return (
+            ('z_IMU', 'd', slice_bytes(payload, 6, 54, 'z_IMU')),
+            ('state', 'd', slice_bytes(payload, state_start, state_start + STATE_SIZE, 'state')),
+            ('cov', 'd', slice_bytes(payload, cov_start, cov_start + COV_SIZE, 'cov')),
+        )
+    if stage == 13 and kind == 2:  # S7 OUT (spec §5.4: J4 only on covariance-recorded S7)
+        if pending_n is None:
+            raise ValueError('S7 OUT without IN')
+        selected = slice_bytes(payload, 0, 1, 'selected')[0]
+        if selected not in (0, 1):
+            raise ValueError('invalid S7 selected flag')
+        if not selected:
+            return ()
+        _, pw_start = j3_s7_discrete_points(payload, pending_n)
+        pw_end = pw_start + 16 * pending_n
+        state_end = pw_end + STATE_SIZE
+        cov_start = state_end + 18  # state_hash(8)+cov_hash(8)+state_bad(1)+cov_bad(1)
+        cov_end = cov_start + COV_SIZE
+        z_rows, = UINT32.unpack_from(slice_bytes(payload, cov_end, cov_end + 4, 'z'), 0)
+        z_start = cov_end + 4
+        z_end = z_start + 8 * z_rows
+        hx_rows, = UINT32.unpack_from(slice_bytes(payload, z_end, z_end + 4, 'h_x'), 0)
+        hx_start = z_end + 4
+        hx_end = hx_start + 96 * hx_rows
+        return (
+            ('world_points', 'f', slice_bytes(payload, pw_start, pw_end, 'world_points')),
+            ('state', 'd', slice_bytes(payload, pw_end, state_end, 'state')),
+            ('cov', 'd', slice_bytes(payload, cov_start, cov_end, 'cov')),
+            ('z', 'd', slice_bytes(payload, z_start, z_end, 'z')),
+            ('h_x', 'd', slice_bytes(payload, hx_start, hx_end, 'h_x')),
+        )
+    if stage == 14 and kind == 3:  # S9 EV
+        return (
+            ('pos', 'd', slice_bytes(payload, 24, 48, 'pos')),
+            ('quat', 'd', slice_bytes(payload, 48, 80, 'quat')),
+        )
+    return ()
+
+
+def check_stage_outputs(reference, candidate, mode):
+    """Compare stage outputs for J3 (discrete) or J4 (bit-exact numeric + finite)."""
+    expected = tf.read_header(reference)
+    actual = tf.read_header(candidate)
+    if expected['mode'] or actual['mode']:
+        raise ValueError(f'{mode.upper()} requires two full traces')
+    for field in ('input_sha256', 'config_sha256', 'threads'):
+        if expected[field] != actual[field]:
+            raise ValueError(f'{field} differs between trace headers')
+    call = compared = 0
+    pending_s3c_n = pending_s7_n = None
+    while True:
+        left = j1_record(reference, call, 'reference')
+        right = j1_record(candidate, call, 'candidate')
+        identity = left[0]
+        if identity != right[0]:
+            raise ValueError(f'{j1_location(identity, call)}: candidate has {j1_location(right[0], call)}')
+        stage, kind, _, _ = identity
+        if stage == 255:
+            for side, stream, payload in (('reference', reference, left[1]), ('candidate', candidate, right[1])):
+                reason, count = struct.unpack('<BI', payload)
+                if reason != 0 or count != call or stream.read(1):
+                    raise ValueError(f'call={call} terminal: invalid or abnormal {side} termination '
+                                     f'(reason={reason}, count={count})')
+            return dict(records=call, compared=compared, mismatches=0)
+
+        try:
+            if (stage, kind) == (7, 1):
+                pending_s3c_n, = UINT32.unpack_from(slice_bytes(left[1], STATE_SIZE, STATE_SIZE + 4, 'point_count'), 0)
+                cand_n, = UINT32.unpack_from(slice_bytes(right[1], STATE_SIZE, STATE_SIZE + 4, 'point_count'), 0)
+                if pending_s3c_n != cand_n:
+                    raise ValueError('point_count differs')
+            elif (stage, kind) == (13, 1):
+                left_cov = slice_bytes(left[1], 20, 21, 'selected')[0]
+                right_cov = slice_bytes(right[1], 20, 21, 'selected')[0]
+                if left_cov not in (0, 1) or right_cov not in (0, 1):
+                    raise ValueError('invalid S7 covariance flag')
+                if left_cov != right_cov:
+                    raise ValueError('selected differs')
+                n_off = 21 + (COV_SIZE if left_cov else 0) + 8
+                pending_s7_n, = UINT32.unpack_from(slice_bytes(left[1], n_off, n_off + 4, 'point_count'), 0)
+                cand_n, = UINT32.unpack_from(slice_bytes(right[1], n_off, n_off + 4, 'point_count'), 0)
+                if pending_s7_n != cand_n:
+                    raise ValueError('point_count differs')
+        except (ValueError, IndexError, struct.error) as exc:
+            raise ValueError(f'{j1_location(identity, call)}: {exc}') from exc
+
+        pending_n = pending_s3c_n if stage == 7 else pending_s7_n if stage == 13 else None
+        if mode == 'j3':
+            if kind == 2 and stage in (3, 4, 5, 6, 7, 11, 13, 15):
+                compared += 1
+                if left[1] != right[1]:
+                    try:
+                        ref_fields = j3_fields(stage, kind, left[1], pending_n)
+                        cand_fields = j3_fields(stage, kind, right[1], pending_n)
+                        for (name, ref_val), (cand_name, cand_val) in zip(ref_fields, cand_fields):
+                            if name != cand_name or ref_val != cand_val:
+                                raise ValueError(f'{name} differs')
+                        if len(ref_fields) != len(cand_fields):
+                            raise ValueError('field structure differs')
+                    except (ValueError, IndexError, struct.error) as exc:
+                        raise ValueError(f'{j1_location(identity, call)}: {exc}') from exc
+        else:
+            if (kind == 2 and stage in (3, 4, 5, 6, 7, 9, 10, 11, 12, 13)) or (stage == 14 and kind == 3):
+                try:
+                    if stage == 13 and kind == 2:
+                        ref_sel = slice_bytes(left[1], 0, 1, 'selected')[0]
+                        cand_sel = slice_bytes(right[1], 0, 1, 'selected')[0]
+                        if ref_sel != cand_sel:
+                            raise ValueError('selected differs')
+                    cand_fields = j4_fields(stage, kind, right[1], pending_n)
+                    if cand_fields:
+                        compared += 1
+                    for name, fmt, cand_bytes in cand_fields:
+                        check_finite_bytes(cand_bytes, fmt, name)
+                    if left[1] != right[1]:
+                        ref_fields = j4_fields(stage, kind, left[1], pending_n)
+                        if len(ref_fields) != len(cand_fields):
+                            raise ValueError('field structure differs')
+                        for (name, _, ref_bytes), (cand_name, _, cand_bytes) in zip(ref_fields, cand_fields):
+                            if name != cand_name or ref_bytes != cand_bytes:
+                                raise ValueError(f'{name} differs')
+                except (ValueError, IndexError, struct.error) as exc:
+                    raise ValueError(f'{j1_location(identity, call)}: {exc}') from exc
+
+        if (stage, kind) == (7, 2):
+            pending_s3c_n = None
+        elif (stage, kind) == (13, 2):
+            pending_s7_n = None
+        call += 1
+
+
+def check_j3(reference, candidate):
+    """Compare discrete J3 outputs (excluding S7 exception floats)."""
+    return check_stage_outputs(reference, candidate, 'j3')
+
+
+def check_j4(reference, candidate):
+    """Compare numeric J4 outputs bit-for-bit and reject non-finite values."""
+    return check_stage_outputs(reference, candidate, 'j4')
 
 
 def same(actual, expected, link):
@@ -473,22 +774,24 @@ def check_j5(stream):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
-        'For a normal J1 verdict, first run trace_format.py check on both full traces. '
-        'J1 compares selected fields in call order.'))
-    parser.add_argument('command', choices=['j1', 'j2', 'j5'])
+        'For a normal J1/J3/J4 verdict, first run trace_format.py check on both full traces. '
+        'J1/J3/J4 compare selected fields in call order.'))
+    parser.add_argument('command', choices=['j1', 'j2', 'j3', 'j4', 'j5'])
     parser.add_argument('trace', type=Path)
-    parser.add_argument('candidate', type=Path, nargs='?', help='candidate trace for J1')
+    parser.add_argument('candidate', type=Path, nargs='?', help='candidate trace for J1/J3/J4')
     parser.add_argument('--config', type=Path, help='YAML used to record the trace (required for J2)')
     args = parser.parse_args()
     if args.command == 'j2' and args.config is None:
         parser.error('j2 requires --config')
-    if (args.command == 'j1') != (args.candidate is not None):
-        parser.error('only j1 requires a candidate trace')
+    needs_candidate = args.command in ('j1', 'j3', 'j4')
+    if needs_candidate != (args.candidate is not None):
+        parser.error('j1, j3, and j4 require a candidate trace')
     try:
         with args.trace.open('rb') as stream:
-            if args.command == 'j1':
+            if args.command in ('j1', 'j3', 'j4'):
                 with args.candidate.open('rb') as candidate:
-                    result = check_j1(stream, candidate)
+                    checker = {'j1': check_j1, 'j3': check_j3, 'j4': check_j4}[args.command]
+                    result = checker(stream, candidate)
                 result['candidate_bytes'] = args.candidate.stat().st_size
             elif args.command == 'j2':
                 result = check_j2(stream, args.config)

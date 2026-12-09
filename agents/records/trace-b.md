@@ -464,3 +464,33 @@ Codex が実装し、Claude Code がレビューした(codex-handoff.md §4)。�
 | `s9-state`(最終 S7 前の状態を S9 へ) | `call=4104 S9 EV frame=3 group=-` (`state hash`) | `call=7705 S9 EV frame=6 group=-` (`state hash`) |
 
 - 最終版 `run_j2_injections.sh` は合成入力に対して新しい出力先で通し実行して終了0を確認した。Avia・Ouster 全区間は固定イメージで生成済みのトレースに対して最終版の対照比較(J1・4出力ファイル `cmp`)および352バイト版 `verify-s9-odom` を適用して通過を確認した。単体テスト(`test_j2_injections.py` 6件、`test_compare_trace.py` 15件、`test_compare_j1.py` 10件)、シェル構文検査、文書検査を通過した。`run_trace_tests.sh` 全体と `src/` の再テスト(`math_tests` 等、`src/` は未変更)は今回再実行していない。
+
+
+## 手順16の実装と独立レビュー(2026-12-09)
+
+- 基点 `c78bfe1`(`dev` へ手順15を取り込んだ後、`feat/trace-step16`)から作業し、固定イメージ `sha256:4ffccd043d071a088d7b09e80eb78cbef3b61d777e2b4f146768bac3def2dead`、`--network none`、`OMP_NUM_THREADS=1` で検証した。開発用 PLIN 2本の正準 SHA256 一致を確認した。
+- `tests/trace/compare_trace.py` に `j3`(S7 OUT の例外項目を除外した離散項目比較)と `j4`(仕様 §5.4 に従い `selected=0` の S7 OUT を除外した浮動小数点ビット列比較＋非有限値拒否)を追加した。`tests/trace/trace_replay.cpp` に `--through-s9 --write <out.bin>` を追加し、基準トレースの入口から各段階を独立に再実行して書き出せるようにした。
+- 一時コピーへ全12種の注入を入れる `tests/trace/prepare_j345_injections.py`、固定 Docker 実行ラッパ `tests/trace/run_j345_injections.sh`、単体・契約テスト `tests/trace/test_compare_j3_j4.py` を追加し、`tests/trace/run_trace_tests.sh` に組み込んだ(`src/`・`golden/` は未変更)。
+- 単体テストを先に書いて Red(失敗1件・エラー25件)を確認してから実装した。初回 R3 独立レビューでは必須1件(J4 の S7 OUT で `selected=0` を除外し `selected` 不一致を拒否すること)、推奨5件(S7 OUT 5項目・`selected=0`/不一致・`Inf`・`-0.0/+0.0`・f32 `4 ulp` のテスト追加、切り詰めペイロードの境界検査、無注入対照の `trace_format.py check`、f32 `4 ulp` と `ivox-capacity` の検証範囲の明記)、軽微4件の指摘を受けた。修正後の独立再レビュー(R3)では必須0件・推奨3件・軽微3件となり、`--write` 時のレコード識別子一致検証と `written` 要約出力、`S3c OUT` の `created` 不一致優先、対照の件数アサート、J5 `full`/`div` の `first_nonfinite` 一致確認、CLI 不一致テストまで反映した。
+- 固定イメージで生成した無注入対照は、3入力すべてで `trace_format.py check` 通過、J3・J4 不一致0件、J5 発散0件(完全・発散検査の両記録)を確認した(合成: 43,575件・J3 7,240・J4 14,664、Avia 全区間: 2,477,386件・J3 412,058・J4 439,418、Ouster 全区間: 28,661,844件・J3 4,776,977・J4 4,895,276)。
+
+| 注入 | 判定 | 合成入力・Avia 全区間 | Ouster 全区間 |
+| --- | --- | --- | --- |
+| `saturation-flip`(飽和閾値の向き反転) | J3 | `call=235 S6 OUT frame=3 group=19` (`satu_check`) | `call=422 S6 OUT frame=6 group=51` (`satu_check`) |
+| `valid-flip`(反復の `valid` 反転) | J3 | `call=119 S7 OUT frame=3 group=0` (`valid`) | `call=114 S7 OUT frame=6 group=0` (`valid`) |
+| `floor-to-trunc`(格子座標の floor→trunc) | J3 | `call=4106 S8 OUT frame=3 group=-` (`inserted_indices`) | `call=7707 S8 OUT frame=6 group=-` (`inserted_indices`) |
+| `ivox-capacity`(容量 16→15、合成入力のみ) | J3 | `call=85 S3c OUT frame=2 group=-` (`evicted_cells`) | —(開発用は退避なし) |
+| `f32-accum`(f32 での累積) | J4 | `call=25 S3a OUT frame=0 group=-` (`mean_acc`) | `call=19 S3a OUT frame=1 group=-` (`mean_acc`) |
+| `boxplus-left`(boxplus の左右取り違え) | J4 | `call=119 S7 OUT frame=3 group=0` (`world_points`) | `call=114 S7 OUT frame=6 group=0` (`world_points`) |
+| `quat-order`(クォータニオン成分順) | J4 | `call=4104 S9 EV frame=3 group=-` (`quat`) | `call=7705 S9 EV frame=6 group=-` (`quat`) |
+| `jacobian-omit`(Jacobian 1項欠落) | J4 | `call=233 S5 OUT frame=3 group=19` (`cov`) | `call=420 S5 OUT frame=6 group=51` (`cov`) |
+| `dt-shift`(dt の1つずれ) | J4 | `call=345 S4i OUT frame=3 group=37` (`state`) | `call=1114 S4i OUT frame=6 group=166` (`state`) |
+| `fixed-perturb`(最大成分へ相対 `1e-9`) | J4 | `call=117 S4g OUT frame=3 group=0` (`state`) | `call=112 S4g OUT frame=6 group=0` (`state`) |
+| `nan-state`(状態に NaN) | J4 / J5 | J4: `call=117 S4g OUT` / J5(完全・発散一致): `first=call=117 S4g`(合成14,619件・Avia 831,043件) | J4: `call=112 S4g OUT` / J5(完全・発散一致): `first=call=112 S4g`(9,561,853件) |
+| `nan-cov`(共分散に NaN) | J4 / J5 | J4: `call=233 S5 OUT` / J5(完全・発散一致): `first=call=233 S5`(合成14,580件・Avia 831,004件) | J4: `call=420 S5 OUT` / J5: 発散による探索劣化で未完走 |
+
+- 未検証・補足の範囲:
+  - `ivox-capacity` は一時コピーのテスト用容量上書き(`POINTLIO_IVOX_CAPACITY=16`、注入時 15)で J3 の `evicted_cells` 検出力を確認した。既定容量 1,000,000 セルを埋める合成入力での退避は未作成(要確認6)。
+  - `fixed-perturb` は結合注入で f64 相対 `1e-9`(S4g)を確認し、f32 `4 ulp` 摂動は単体テスト(`test_compare_j3_j4.py`)で確認した。全段階に対する固定摂動の確認は、各範囲の `(a, r)` 登録後の再確認で実施する(要確認3)。
+  - Ouster 全区間の `j5-*-nan-cov` は、先頭付近の共分散 NaN 注入により以降の全点が同一の不正格子セルへ集中して探索が $O(N^2)$ に劣化し、10時間超の途中でキャンセルされたため未完走(J5 の `nan-cov` は合成入力・Avia 全区間で確認済み、Ouster は `nan-state` で完全・発散検査の一致を確認済み)。
+  - 最終版 `run_j345_injections.sh` は合成入力で通し実行して終了0を確認した。Avia・Ouster 全区間は生成済みトレースに対して最終版の比較・アサートを実行して通過を確認した。単体テスト(`test_compare_j3_j4.py` 7件、`test_compare_trace.py` 15件、`test_compare_j1.py` 10件、`test_j2_injections.py` 6件)、シェル構文検査、文書検査を通過した。`run_trace_tests.sh` 全体と `src/` 関連テスト(`math_tests` 等、`src/` は未変更)は今回再実行していない。

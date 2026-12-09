@@ -802,7 +802,7 @@ private:
 };
 
 void replay_group_begin(TraceReader& reference, uint32_t frame, uint32_t group,
-                        const AcceptedImus& imus)
+                        const AcceptedImus& imus, trace::Writer* output_writer)
 {
     const auto& record = stage_record(reference, frame, S0, In, group);
     PayloadReader input(record);
@@ -818,6 +818,12 @@ void replay_group_begin(TraceReader& reference, uint32_t frame, uint32_t group,
     // An exhausted queue cannot supply the first-frame preparation loop.
     if (is_first_frame && imu_deque.empty() && time_current > imu_next.header.stamp.toSec())
         throw record.error("missing IMU queue for first group");
+    if (output_writer)
+    {
+        trace::Bytes inlet;
+        inlet.data = record.payload;
+        output_writer->record(S0, In, frame, group, inlet);
+    }
     reference.advance();
 
     bool imu_upda_cov = false;
@@ -989,7 +995,7 @@ void prepare_lidar_groups(const Record& record)
 }
 
 void replay_lidar_update(TraceReader& reference, uint32_t frame, uint32_t group,
-                         int first_point, RecordedPrediction& recorded)
+                         int first_point, RecordedPrediction& recorded, bool write_mode)
 {
     const auto& record = stage_record(reference, frame, S7, In, group);
     PayloadReader input(record);
@@ -1036,8 +1042,9 @@ void replay_lidar_update(TraceReader& reference, uint32_t frame, uint32_t group,
     const bool valid = kf_output.update_iterated_dyn_share_modified(&branch, &residual, &jacobian);
     trace_s7_observation = nullptr;
     if (valid) transform_group_points();
-    const bool keep = g_trace->s7_thinning().select(sequence, first, group + 1 == time_seq.size(),
-        valid, branch, valid ? 0 : trace::s7_failure(observation.points));
+    const bool keep = write_mode ? selected
+        : g_trace->s7_thinning().select(sequence, first, group + 1 == time_seq.size(),
+            valid, branch, valid ? 0 : trace::s7_failure(observation.points));
 
     trace::Bytes result;
     result.B(keep);
@@ -1084,22 +1091,23 @@ void replay_frame_output(uint32_t frame, double frame_end,
 }
 
 void replay_groups(TraceReader& reference, uint32_t frame, const AcceptedImus& imus,
-                   RecordedPrediction& recorded, bool full)
+                   RecordedPrediction& recorded, bool full, trace::Writer* output_writer)
 {
     int first_point = 0;
     for (uint32_t group = 0; group < time_seq.size(); ++group)
     {
-        replay_group_begin(reference, frame, group, imus);
+        replay_group_begin(reference, frame, group, imus, output_writer);
         while (reference.current().stage == S4i)
             replay_to_imu(reference, frame, group, imus, recorded);
         replay_to_group(reference, frame, group, imus, recorded);
-        if (full) replay_lidar_update(reference, frame, group, first_point, recorded);
+        if (full) replay_lidar_update(reference, frame, group, first_point, recorded, output_writer != nullptr);
         else read_lidar_update(reference, frame, group, time_seq[group], recorded);
         first_point += time_seq[group];
     }
 }
 
-void replay(const std::string& plin, const std::string& config, TraceReader& reference, uint8_t through)
+void replay(const std::string& plin, const std::string& config, TraceReader& reference,
+            uint8_t through, const std::string& write_path)
 {
     const bool through_s3c = through >= S3c;
     const bool through_s6 = through >= S4g;
@@ -1130,13 +1138,28 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
     std::array<uint32_t, S7 + 1> chain_counts{};
     uint32_t map_inputs = 0;
     ReplayOutput output;
+    std::unique_ptr<trace::Writer> output_writer;
+    if (!write_path.empty())
+    {
+        trace::Header out_header = header;
+        out_header.dirty = true;
+        output_writer.reset(new trace::Writer(write_path, out_header));
+    }
     p_pre->source_indices = &source_indices;
     reference.advance();
     g_trace.reset(new trace::Writer(header, [&](uint8_t stage, uint8_t kind, uint32_t frame,
                                                uint32_t group, const trace::Bytes& bytes) {
         if (stage > through) return;
         bool used_probe = false;
-        if (through_s6) used_probe = prediction.compare(reference, stage, kind, frame, group, bytes);
+        if (output_writer)
+        {
+            const auto& expected = reference.current();
+            if (expected.stage != stage || expected.kind != kind ||
+                expected.frame != frame || expected.group != group)
+                throw expected.error("replay write record identity differs from reference");
+            output_writer->record(stage, kind, frame, group, bytes);
+        }
+        else if (through_s6) used_probe = prediction.compare(reference, stage, kind, frame, group, bytes);
         else reference.compare(stage, kind, frame, group, bytes);
         if (through_s3c && stage <= S3c) recorded.remember(reference.current());
         if (full && init_map && stage == S2b && kind == Out) prepare_lidar_groups(reference.current());
@@ -1147,14 +1170,15 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
             ++counts[stage];
             if (used_probe) ++probe_counts[stage];
             if (((stage == S4i || stage == S4g) && prediction.chaining()) ||
-                (stage == S7 && bytes.data.front() == 0)) ++chain_counts[stage];
+                (stage == S7 && reference.current().payload.front() == 0)) ++chain_counts[stage];
             if (stage == S3c)
                 recorded.remember_map_points(reference.current(), feats_down_world->size());
             if (stage == S7)
             {
                 // Feed S8 the recorded world points. The matched S7 neighbor
                 // IDs identify the points just resolved in the rebuilt map.
-                remember_lidar_result(reference.current(), time_seq[group], bytes.data.front() != 0,
+                remember_lidar_result(reference.current(), time_seq[group],
+                    reference.current().payload.front() != 0,
                     prediction, feats_down_world->points.data() + idx + 1);
             }
         }
@@ -1189,7 +1213,7 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
                 replay_frontend_frame(reference, frames, recorded, expect_imu_init, output);
             if (through_s6 && has_groups)
             {
-                replay_groups(reference, frames, recorded.imus(), prediction, full);
+                replay_groups(reference, frames, recorded.imus(), prediction, full, output_writer.get());
                 if (full) replay_frame_output(frames, recorded.lidar_end(), prediction, output);
             }
             if (!through_s6) restore_frame(reference, frames, accepted, !through_s3c && expect_imu_init);
@@ -1198,21 +1222,23 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
     }
     if (reference.current().stage != Terminal)
         throw reference.current().error("replay ended before the recorded event");
+    const char* verb = output_writer ? "written" : "matched";
+    if (output_writer) output_writer->finish(0);
     g_trace->finish();
     g_trace.reset();
     p_pre->source_indices = nullptr;
-    std::cout << "S1a=" << rec << " S1b=" << frames << " matched\n";
+    std::cout << "S1a=" << rec << " S1b=" << frames << ' ' << verb << '\n';
     if (through_s3c)
     {
         for (uint8_t stage = S2a; stage <= S3c; ++stage)
             std::cout << stage_name(stage) << '=' << counts[stage] << ' ';
-        std::cout << "matched\n";
+        std::cout << verb << '\n';
     }
     if (through_s6)
     {
         for (uint8_t stage = S0; stage <= S4g; ++stage)
             std::cout << stage_name(stage) << '=' << counts[stage] - probe_counts[stage] << ' ';
-        std::cout << (full ? "matched\n" : "matched with recorded inputs\n");
+        std::cout << (full ? std::string(verb) + "\n" : "matched with recorded inputs\n");
         if (!full)
             std::cout << "S4i=" << probe_counts[S4i] << " S4g=" << probe_counts[S4g]
                       << " checked with covariance probe and recorded hash/flag\n";
@@ -1220,10 +1246,10 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
     if (full)
     {
         std::cout << "S7=" << counts[S7] << " S8 IN=" << map_inputs << " S8 OUT=" << counts[S8]
-                  << " S9=" << counts[S9] << " matched\n";
+                  << " S9=" << counts[S9] << ' ' << verb << '\n';
         std::cout << "S7 with recorded covariance=" << counts[S7] - chain_counts[S7]
                   << " S4i=" << chain_counts[S4i] << " S4g=" << chain_counts[S4g]
-                  << " S7=" << chain_counts[S7] << " matched with chained covariance\n";
+                  << " S7=" << chain_counts[S7] << ' ' << verb << " with chained covariance\n";
     }
 }
 } // namespace
@@ -1231,16 +1257,25 @@ void replay(const std::string& plin, const std::string& config, TraceReader& ref
 int main(int argc, char** argv)
 {
     uint8_t through = S1b;
-    if (argc == 5)
+    std::string write_path;
+    bool ok = argc >= 4;
+    for (int i = 4; ok && i < argc; ++i)
     {
-        const std::string option(argv[4]);
-        if (option == "--through-s3c") through = S3c;
-        else if (option == "--through-s6") through = S4g;
-        else if (option == "--through-s9") through = S8;
+        const std::string option(argv[i]);
+        if (option == "--through-s3c" && through == S1b) through = S3c;
+        else if (option == "--through-s6" && through == S1b) through = S4g;
+        else if (option == "--through-s9" && through == S1b) through = S8;
+        else if (option == "--write" && write_path.empty() && i + 1 < argc)
+        {
+            write_path = argv[++i];
+            if (write_path.empty()) ok = false;
+        }
+        else ok = false;
     }
-    if (argc != 4 && through == S1b)
+    if (!write_path.empty() && through != S8) ok = false;
+    if (!ok)
     {
-        std::cerr << "usage: pointlio_trace_replay <input.plin> <config.yaml> <trace.bin> [--through-s3c|--through-s6|--through-s9]\n"
+        std::cerr << "usage: pointlio_trace_replay <input.plin> <config.yaml> <trace.bin> [--through-s3c|--through-s6|--through-s9] [--write <out.bin>]\n"
                   << "Trace format: python3 -B tests/trace/trace_format.py check <trace.bin>\n"
                   << "Stage connections: python3 -B tests/trace/compare_trace.py j2 <trace.bin> --config <config.yaml>\n";
         return 2;
@@ -1248,7 +1283,7 @@ int main(int argc, char** argv)
     try
     {
         TraceReader reference(argv[3], through);
-        replay(argv[1], argv[2], reference, through);
+        replay(argv[1], argv[2], reference, through, write_path);
     }
     catch (const std::exception& error)
     {
