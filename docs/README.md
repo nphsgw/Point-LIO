@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-28(フェーズ1の TSan(BL-002 再現)・ROS 経路 ASan+UBSan・cppcheck/clang-tidy を反映)
+最終更新: 2026-12-28(文書間の進捗・状態の整合(N1〜N5)を反映。`feat/phase1-static-sanitizers` を `dev` に統合済み)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -29,7 +29,7 @@
 | 推定器 | — | — | 未 | — | 未 | 未着手 |
 | イベントループ | — | — | 未 | — | 未 | 未着手 |
 
-前処理の条件1は[状態の定義](state-definition.md)のモードの節を使う見込みだが、判定の記録がないので「—」とし、範囲の着手のゲートで判定する。条件2は、関わる修正(前処理は BL-007、iVox は BL-010・BL-012)は済んだが、関わる仮説の扱いを含めて満たしたかは未判断。トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
+前処理の条件1は[状態の定義](state-definition.md)のモードの節を使う見込みだが、判定の記録がないので「—」とし、範囲の着手のゲートで判定する。条件2は、関わる修正(前処理は BL-007・BL-009・BL-015・BL-029・BL-031、iVox は BL-010・BL-012・BL-018)は済んだが、関わる仮説の扱いを含めて満たしたかは未判断。トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
 
 ### ゲート
 
@@ -128,6 +128,8 @@ flowchart TD
   subgraph rec["記録(実行の証拠)"]
     base["a-baseline"]
     fp["fp-order-sensitivity"]
+    hinj["harness-injection-validation"]
+    p1val["phase1-static-and-sanitizer-validation"]
     inj["math-injection-validation"]
     step6["math-step6-validation"]
     bl11["bl011-b-fix-validation<br>math-log-l1-reproduction<br>math-log-l1-basis-investigation"]
@@ -150,11 +152,13 @@ flowchart TD
   fp --> prereg
   harness --> plin
   harness --> data
+  harness --> hinj
   state --> math
   gold --> math
   math --> inj
   math --> step6
   ledger --> bl11
+  ledger --> p1val
   bl11 --> gold
   trace --> state
   trace --> traceb
@@ -227,6 +231,7 @@ flowchart TD
 | 2026-11-30 | B のトレース実装の手順10(再実行ツールの土台と S1a・S1b) | `3231ab6`・[レビュー記録](../agents/records/trace-b.md#手順10の実装とレビュー2026-11-30) |
 | 2026-11-30 | B のトレース実装の手順11(S2a〜S3c の再実行) | [独立再レビューの記録](../agents/records/trace-b.md#手順11の独立再レビュー2026-11-30) |
 | 2026-12-01〜09 | B のトレース実装の手順12〜17完了(S0〜S9 再実行、J1〜J5 照合・注入、最終検証・回帰確認) | `e3c2c4b`・`5f1f9a0`・`c78bfe1`・`bf8afe6`・[手順17の実施記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09) |
+| 2026-12-28 | フェーズ0完了条件達成(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy` | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
