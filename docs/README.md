@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-09(トレースの B への実装の手順17完了と最終検証を反映)
+最終更新: 2026-12-28(ハーネス差分レビュー(手順6)と T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)の注入確認を反映)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -54,8 +54,8 @@
 - [x] §6 の条件4(A について): タグ、イメージの固定、`docker/packages.lock`、`tests/harness/venv.lock`、メタデータの拡張(`5c56e25`・`01673bd`・`440262c`)。既知の例外は Livox-SDK の版(中身は [AGENTS.md](../AGENTS.md) の主要コマンドの「ビルド(C++)」)
 - [x] §6 の条件1: [state-definition.md](state-definition.md)(`ce641f4`)
 - [x] §5 のトレースの完了条件3つ(B について完了: [trace-b.md](../agents/plans/trace-b.md)、[手順17の実施記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09)。C 側の書き手の完了条件1は各範囲のプランで実施)
-- [ ] ハーネスの判定(T1〜T14)の条件5: T1・T3・T4・T11・T13 は注入の記録がない(T9 は計測で、合否にしない)
-- [ ] 完了条件の外: ハーネスの差分の別セッションレビュー、入力の生成器、性能の計測、サニタイザでの実行
+- [x] ハーネスの判定(T1〜T14)の条件5: [harness-injection-validation.md](harness-injection-validation.md)(T1・T3・T4・T11・T13 と T10・T12 の未確認分岐)および [ros-free-harness.md](../agents/plans/ros-free-harness.md) §10(T2・T5・T6・T7・T8・T10 NaN・T12 種別列・T14。T9 は計測で合否にしない)
+- [ ] 完了条件の外: 入力の生成器、性能の計測、サニタイザでの実行(ハーネス差分の別セッションレビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み)
 
 **フェーズ1**(台帳33件(分類済み18・仮説15))
 
@@ -83,11 +83,10 @@
 上から順に優先。状態は1節を見る。
 
 1. 前処理の L1 テストとゴールデン出力、(a, r) の登録(人の承認が要る)と注入による確認を揃えたら、[ひな形](../agents/plans/template.md)から前処理のプランを作る(B のトレース実装は [trace-b.md](../agents/plans/trace-b.md) で完了)
-2. ハーネスの差分の別セッションレビュー([ros-free-harness.md](../agents/plans/ros-free-harness.md) の手順6)
-3. 性能の計測の仕組み。A の性能と RPE 1 s を測る
-4. 入力の生成器(合成・摂動・ファズ)と、サニタイザ・TSan での実行
-5. 台帳: BL-002 の再現の試み
-6. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
+2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
+3. 入力の生成器(合成・摂動・ファズ)と、サニタイザ・TSan での実行
+4. 台帳: BL-002 の再現の試み
+5. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
 ### 人の判断を待っているもの
 
@@ -190,6 +189,7 @@ flowchart TD
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
 | [a-baseline.md](a-baseline.md) | 記録 | A の演算順の変種 V0〜V4 の幅と精度 |
+| [harness-injection-validation.md](harness-injection-validation.md) | 記録 | ハーネスの判定(T1・T3・T4・T11・T13、T10・T12 の未確認分岐)が誤りを検出できること(条件5) |
 | [fp-order-sensitivity.md](fp-order-sensitivity.md) | 記録 | ビルドフラグだけで軌跡がずれること(判定を J1〜J6 に変えた理由) |
 | [math-injection-validation.md](math-injection-validation.md) | 記録 | 数学の照合器が誤りを検出できること(条件5) |
 | [math-step6-validation.md](math-step6-validation.md) | 記録 | C の数学の範囲の検証(debug/release、libm、逆アセンブル) |

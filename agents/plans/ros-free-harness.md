@@ -1,6 +1,6 @@
 # プラン: ROS 非依存の実行ハーネス
 
-状態: 手順0〜5 を実施し、T1〜T14 はすべて通過(2026-10-26、§10)。手順6の差分レビュー(別セッション)は未実施。§9 の要確認が残っている
+状態: 手順0〜6 を実施し、T1〜T14 はすべて通過(2026-10-26、§10)。手順6の差分レビュー(2026-12-28、§11)と T1・T3・T4・T11・T13(+ T10・T12 の未確認分岐)の注入確認(2026-12-28、[harness-injection-validation.md](../../docs/harness-injection-validation.md))も完了。§9 の要確認と §11 の推奨・軽微事項が残っている
 元資料: [計画書 フェーズ0 項目2](../../docs/rust-reimplementation-verification-plan.md)、[指標と許容誤差の事前登録](../../docs/metrics-preregistration.md)、[評価データ](../../docs/evaluation-data.md)
 
 「確認済み」はコードを読んだ範囲(ビルド・実行はしていない)、「要確認」は未決定または未検証を指す。
@@ -290,6 +290,31 @@ ROS 経路から変えずに引き継ぐ挙動(確認済み。いずれもコー
 - `/cloud_registered` の点のパディングに、未初期化メモリが入って送られる(§2)。→ BL-001 として起票済み
 - `mtx_buffer` のデータ競合(§2)。今回の条件では結果に表れていない。→ BL-002 として起票済み
 - PCL の `fromROSMsg` は、フィールド名が合わなくても配置が同じならバイトを写す。仕様として知っておくべき挙動で、バグとは限らない。→ BL-003 として起票済み
+
+## 11. 差分レビュー(手順6、2026-12-28)
+
+文脈を持たない独立サブエージェント(`research` 役割)が、`26b8f1e..69441d5`(特に `add3cf1`・`501c9e9`・`3dc49bc`・`69441d5`)および `4b86a46..3dc49bc` の `src/`・`include/`・`CMakeLists.txt` を基準文書と照合レビューした(`agents/records/`・コミット本文・作業経緯は渡していない)。
+
+結論: `4b86a46..3dc49bc`(`A-v1`)の C++ 本体変更に、数値演算や出力を壊す重大な改造は見つからなかった(初期化フレームの `continue;` → `return;` による軽微な制御フロー差のみ)。`69441d5` に対する必須指摘 1 件と推奨 1 件は後続の `01673bd` で修正済み。
+
+| 区分 | # | 指摘(`69441d5` / `3dc49bc` 時点) | 扱い・現状(`8b49a38` 時点) |
+| --- | --- | --- | --- |
+| 必須 | 1 | `check_runs.py` の T7・T8 が件数・時刻一致・丸めなし一致を合否に使っていない | `01673bd` で修正済み(姿勢数と各姿勢の時刻の一致を `fail(...)` に追加)。空入力の明示検査は未対応 |
+| 推奨 | 2 | `eval/run_offline.sh` が `OMP_NUM_THREADS` と詳細な `meta.txt` を記録していない | `01673bd` で修正済み(`OMP_NUM_THREADS`・CPU・コンパイラ版・`git_diff.patch`・`git_status.txt` を追加)。設定 YAML の SHA256 は未追加 |
+| 推奨 | 3 | `check_runs.py` の T14(空入力、`ho == hr` 未判定、`cloud.bin` サイズ整合)・T12(空ログで `(0,0)==(0,0)`)・T10(共分散有限性)の抜け穴 | 未修正(ハーネス強化候補として記録。T10 の共分散は BL-004 のためトレース側で検査) |
+| 推奨 | 4 | `src/offline_main.cpp` が `cut_frame_init || con_frame` を検査し、`common/cut_frame` を拒否しない(メッセージは `cut_frame`) | 未修正(上流も `cut_frame_init` のみ参照するため実行挙動は同一。`cut_frame` 未使用は仕様確認・起票候補) |
+| 推奨 | 5 | `run_cpp_tests.sh` の SHA256 未照合、`run_extract_tests.sh` が `$input` を書き込み可でマウント | 未修正(今回の注入スクリプトは `:ro` + SHA256 照合で実施。既存スクリプトの改善候補) |
+| 推奨 | 6 | `run_t11.sh` の期待キー数算出が `src/parameters.cpp` の `DUMP(` 数に自己依存 | 未修正(改善候補。`t11_missing_key` 注入で 55 vs 56 の検出は確認済み) |
+| 軽微 | 7 | `src/laserMapping.cpp` の初期化フレームで `continue;` → `return;` になり `ros::ok(); loop_rate.sleep();` を毎回実行 | 許容(開発用2本で T8 ビット一致。厳密一致が要る場合のみ対応) |
+| 軽微 | 8 | `src/yaml_params.cpp` の `.inf`/`.nan`・`!!str`・`strtoll` 範囲検査・負の小数の丸め | 潜在(正準設定2本には該当値なし) |
+| 軽微 | 9 | `src/harness_input.cpp` の `rec.payload.resize(...)` が残ファイルサイズ未検査 | 潜在(ファズ入力導入前に対応検討) |
+| 軽微 | 10 | `src/offline_output.cpp` / `check_runs.py` の `PointCloud2` 境界・offset 重複・型検査 | 潜在(現在の `PointXYZINormal` 出力では問題なし) |
+| 軽微 | 11 | `test_extract.py` の予約3バイト(`3x`)・全レコード `payload[4:12]` 照合漏れ | 改善候補 |
+| 軽微 | 12 | `harness_tests.cpp` T13 が `odom.bin` の中身と `cloud_registered` 出力を未検査 | 改善候補 |
+| 軽微 | 13 | `check_runs.py` `t9` で引数不足時に `fail()` 後 `return` せず `ValueError` | 改善候補 |
+| 軽微 | 14 | `run_t11.sh` / `dump_params.sh` の `until` タイムアウト欠如と `mktemp -d` 後始末漏れ | 改善候補 |
+
+レビューの未確認事項: ビルド・実行(レビュー制約)、`roscpp` の `getParam` 丸め実装、`eval/run_cpp.sh`・`eval/hash_run.py`・`eval/odom_to_tum.py`、`eval/config/canonical/*.yaml` と実 `rosparam dump` の再一致、`eval/chamfer.py` 本体(空点群時)。
 
 ## 完了時に記録するもの
 

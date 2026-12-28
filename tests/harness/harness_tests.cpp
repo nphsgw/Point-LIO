@@ -4,13 +4,16 @@
 //   harness_tests t6 <入力ファイル> <bag> <正準設定>   全 LiDAR フレームで、bag 経由とファイル経由の Preprocess::process の出力を照合
 //   harness_tests t13 <作業ディレクトリ>               軌跡の書き出し(FileOutput)を、既知の姿勢列で検査
 // 環境変数 MUTATE=1(t6 のみ): ファイル経由の入力から点の時刻を落とす。テストが落ちることの確認用
+// 環境変数 MUTATE(t13 のみ): t13_time|t13_col|t13_line|t13_odom_size。出力を書き換えてテストが落ちることの確認用
 // 失敗は終了コード 1。件数が 0 のときも失敗にする。
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <utility>
 #include <rosbag/bag.h>
 #include <rosbag/view.h>
 #include "harness_input.h"
@@ -175,6 +178,103 @@ int t13(const std::string &dir)
             out.odometry(o);
         }
         out.close();
+    }
+    if (const char *mut_env = std::getenv("MUTATE"))
+    {
+        const std::string mut(mut_env);
+        if (!mut.empty())
+        {
+            if (mut == "t13_time" || mut == "t13_col" || mut == "t13_line")
+            {
+                std::vector<std::string> lines;
+                {
+                    std::ifstream in(dir + "/traj.tum");
+                    if (!in)
+                        throw std::runtime_error("cannot read traj.tum for MUTATE=" + mut);
+                    std::string s;
+                    while (std::getline(in, s))
+                        lines.push_back(s);
+                }
+                if (lines.empty())
+                    throw std::runtime_error("empty traj.tum for MUTATE=" + mut);
+                if (mut == "t13_time")
+                {
+                    std::istringstream iss(lines[0]);
+                    std::vector<std::string> tok;
+                    std::string w;
+                    while (iss >> w)
+                        tok.push_back(w);
+                    if (tok.size() != 8)
+                        throw std::runtime_error("unexpected columns for MUTATE=t13_time");
+                    const size_t dot = tok[0].find('.');
+                    if (dot == std::string::npos || tok[0].size() - dot - 1 != 9)
+                        throw std::runtime_error("unexpected time format for MUTATE=t13_time: " + tok[0]);
+                    long long sec = std::stoll(tok[0].substr(0, dot));
+                    long long ns = std::stoll(tok[0].substr(dot + 1)) + 100;
+                    if (ns >= 1000000000LL)
+                    {
+                        sec += ns / 1000000000LL;
+                        ns %= 1000000000LL;
+                    }
+                    std::ostringstream oss;
+                    oss << sec << '.' << std::setw(9) << std::setfill('0') << ns;
+                    for (size_t k = 1; k < tok.size(); k++)
+                        oss << ' ' << tok[k];
+                    lines[0] = oss.str();
+                }
+                else if (mut == "t13_col")
+                {
+                    std::istringstream iss(lines[0]);
+                    std::vector<std::string> tok;
+                    std::string w;
+                    while (iss >> w)
+                        tok.push_back(w);
+                    if (tok.size() != 8)
+                        throw std::runtime_error("unexpected columns for MUTATE=t13_col");
+                    std::swap(tok[4], tok[7]);
+                    std::ostringstream oss;
+                    for (size_t k = 0; k < tok.size(); k++)
+                    {
+                        if (k > 0)
+                            oss << ' ';
+                        oss << tok[k];
+                    }
+                    lines[0] = oss.str();
+                }
+                else if (mut == "t13_line")
+                {
+                    lines.pop_back();
+                }
+                std::ofstream out(dir + "/traj.tum", std::ios::trunc);
+                if (!out)
+                    throw std::runtime_error("cannot write traj.tum for MUTATE=" + mut);
+                for (const auto &s : lines)
+                    out << s << '\n';
+            }
+            else if (mut == "t13_odom_size")
+            {
+                std::vector<char> buf;
+                {
+                    std::ifstream in(dir + "/odom.bin", std::ios::binary | std::ios::ate);
+                    if (!in)
+                        throw std::runtime_error("cannot read odom.bin for MUTATE=t13_odom_size");
+                    const auto sz = in.tellg();
+                    if (sz < 8)
+                        throw std::runtime_error("odom.bin too small for MUTATE=t13_odom_size");
+                    buf.resize(static_cast<size_t>(sz) - 8);
+                    in.seekg(0);
+                    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+                }
+                std::ofstream out(dir + "/odom.bin", std::ios::binary | std::ios::trunc);
+                if (!out)
+                    throw std::runtime_error("cannot write odom.bin for MUTATE=t13_odom_size");
+                out.write(buf.data(), static_cast<std::streamsize>(buf.size()));
+            }
+            else
+            {
+                throw std::runtime_error("unknown MUTATE value for t13: " + mut);
+            }
+        }
     }
     std::ifstream tum(dir + "/traj.tum");
     std::string line;
