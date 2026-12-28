@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Pre-commit hook: run check_docs.py whenever project markdown docs are staged.
+# Enable with: git config core.hooksPath .githooks
+set -euo pipefail
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+need_docs_check=0
+while IFS= read -r path; do
+  case "$path" in
+    AGENTS.md|docs/*.md|agents/*.md|golden/*.md)
+      need_docs_check=1
+      ;;
+  esac
+  if [ "$path" = ".gitignore" ]; then
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+    if [ "$branch" != "dev" ] && [ -n "$branch" ]; then
+      echo "WARN: .gitignore is staged on branch '$branch' (not dev). Consider applying shared config changes directly on dev." >&2
+    fi
+  fi
+done <<< "$staged"
+
+if [ "$need_docs_check" -eq 1 ] && [ -f tests/docs/check_docs.py ]; then
+  python3 -B tests/docs/check_docs.py
+fi

@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-28(フェーズ0終了ゲート判定、J1〜J4 決定事項、BL-034 起票、`feat/preprocess-prep` 統合(前処理着手ゲートは判定待ち)を反映)
+最終更新: 2026-12-28(文書整合チェック D7〜D10・pre-commit hook・作業棚卸し `check_workspace.py` の導入と二重管理の整理)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -29,7 +29,7 @@
 | 推定器 | — | — | 未 | — | 未 | 未着手 |
 | イベントループ | — | — | 未 | — | 未 | 未着手 |
 
-前処理の条件1は[状態の定義](state-definition.md)のモードの節を使う見込みだが、判定の記録がないので「—」とし、範囲の着手のゲートで判定する。条件2は、関わる修正(前処理は BL-007・BL-009・BL-015・BL-029・BL-031、iVox は BL-010・BL-012・BL-018)は済んだが、関わる仮説の扱いを含めて満たしたかは未判断。トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
+前処理の条件1は[状態の定義](state-definition.md)のモードの節を使う見込みだが、判定の記録がないので「—」とし、範囲の着手のゲートで判定する。条件2は、関わる修正は[台帳](bug-ledger.md)で済んだものがあるが、関わる仮説の扱いを含めて満たしたかは未判断。トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
 
 ### ゲート
 
@@ -103,64 +103,32 @@
 
 ```mermaid
 flowchart TD
-  hub["docs/README.md<br>現在地(この文書)"]
-  plan["計画書<br>rust-reimplementation-verification-plan"]
-  prereg["事前登録<br>metrics-preregistration<br>(判定 J1〜J6 と付録の (a, r))"]
-  ledger["バグ台帳<br>bug-ledger"]
-  rules["agents/rules<br>testing / rust-port"]
-
-  subgraph spec["仕様(C++ と Rust の共通の契約)"]
-    data["evaluation-data"]
-    plin["harness-input-format"]
-    state["state-definition"]
-    trace["trace-format"]
-    gold["golden/math/README"]
+  hub["docs/README.md<br>進捗と文書の地図(正本)"]
+  subgraph core["正本"]
+    plan["計画書"]
+    prereg["事前登録"]
+    ledger["バグ台帳"]
   end
+  rules["ルール(agents/rules)"]
+  spec["仕様(共通契約)"]
+  plans["プラン(agents/plans)"]
+  records["実施記録(agents/records)"]
+  evidence["記録(検証の証拠)"]
+  gates["ゲート(docs/gates)"]
+  hist["履歴(承認済みの提案)"]
 
-  subgraph plans["プラン(agents/plans)"]
-    harness["ros-free-harness<br>(フェーズ0)"]
-    math["math-state + math-state-api<br>(C の範囲1)"]
-    traceb["trace-b<br>(B へのトレースの実装)"]
-  end
-
-  subgraph rec["記録(実行の証拠)"]
-    base["a-baseline"]
-    fp["fp-order-sensitivity"]
-    hinj["harness-injection-validation"]
-    p1val["phase1-static-and-sanitizer-validation"]
-    inj["math-injection-validation"]
-    step6["math-step6-validation"]
-    bl11["bl011-b-fix-validation<br>math-log-l1-reproduction<br>math-log-l1-basis-investigation"]
-  end
-
-  subgraph hist["承認済みの提案(根拠として残す)"]
-    rev["metrics-preregistration-revision-proposal"]
-    tol["math-tolerance-proposal"]
-  end
-
-  hub --> plan
+  hub --> core
   plan --> prereg
   plan --> ledger
   plan --> spec
   plan --> plans
   prereg --> rules
-  rev -. 反映済み .-> prereg
-  tol -. 付録に登録 .-> prereg
-  fp --> rev
-  fp --> prereg
-  harness --> plin
-  harness --> data
-  harness --> hinj
-  state --> math
-  gold --> math
-  math --> inj
-  math --> step6
-  ledger --> bl11
-  ledger --> p1val
-  bl11 --> gold
-  trace --> state
-  trace --> traceb
-  base --> prereg
+  hist -. 反映済み .-> prereg
+  spec --> plans
+  plans --> records
+  plans --> evidence
+  ledger --> evidence
+  hub --> gates
 ```
 
 ### 一覧
@@ -246,11 +214,11 @@ flowchart TD
 | --- | --- |
 | 範囲ごとの状態 | 1節の範囲の表 |
 | フェーズの状態 | 1節のチェックリスト |
-| 各文書の状態(草案・承認済み・版) | その文書の状態行 |
+| 各文書の状態(草案・承認済み・版) | その文書の状態行(仕様書に実装の進捗は写さず、1節へリンクする) |
 | バグの内容と決定 | 台帳 |
 | 方針の決定 | 計画書の決定事項 |
 | ゲートの判定 | ゲート記録の8節(方針を変える判定は、中身を計画書の決定事項に書き、8節からリンクする) |
-| 実装で決めたこと・次の手順への引き継ぎ・完了時の未検証の範囲 | その作業のプラン |
+| 実装で決めたこと・次の手順への引き継ぎ・完了時の未検証の範囲 | その作業のプラン(完了時に持ち越しを完了時の節へ集約する) |
 | 手順ごとの実施記録(途中の未検証の事項を含む) | agents/records/ の実施記録 |
 | 両ツールで共通の subagent の役割指示と登録用の説明 | `.claude/agents/<役割>.md` の本文と YAML ヘッダーの `description` |
 | subagent への依頼書、ツール別の起動・後始末、依頼ログの記録方法 | [subagent-brief.md](../agents/handoff/subagent-brief.md) |
@@ -279,6 +247,12 @@ flowchart TD
 | D4 | この文書の「台帳N件(…)」が台帳の件数・状態と合う |
 | D5 | 事前登録の状態行の改訂回数が、改訂履歴と合う |
 | D6 | チェックの入った項目に、根拠(コミットか文書へのリンク)がある |
+| D7 | ゲート表に曖昧な `同上` がなく、表の判定ラベル(通過・終了・判定待ち)とゲート文書の状態行・プレースホルダ(`【…】`)が合う |
+| D8 | この文書の `最終更新` が、4節の節目表とリンクされたゲートファイル名の日付より古くない |
+| D9 | `docs/` の文書の状態行が「実装中」なのに、同じ行のリンク先プランが「完了」になっていない |
+| D10 | 台帳の状態・分類案が定義された値であり、`分類済み`・`再現済み` に決定が書かれ、`仮説` に `B で直す` が入っていない |
+
+`.githooks/pre-commit` は `.md` をステージしたコミットで `check_docs.py` を自動実行する(有効化: `git config core.hooksPath .githooks`)。また、未マージブランチ・長期下書きゲート・滞留仮説の棚卸しには `python3 -B tests/docs/check_workspace.py`(契約テスト `tests/docs/test_check_workspace.py`)を使う。
 
 内容が正しいか(実績どおりか、見通しが妥当か)は検査しない。そこはゲートで人が見る。
 

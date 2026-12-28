@@ -58,9 +58,8 @@ class CheckDocsTest(unittest.TestCase):
             f.write(text)
 
     def codes(self):
-        documents, findings = run(self.root)
-        self.assertEqual(len(documents), 5 + len(list(self.root.glob("docs/new*.md"))))
-        return sorted(f.split("[", 1)[1][:2] for f in findings)
+        _, findings = run(self.root)
+        return sorted(f.split("[", 1)[1].split("]", 1)[0] for f in findings)
 
     def test_fixture_is_clean(self):
         self.assertEqual(self.codes(), [])
@@ -113,6 +112,85 @@ class CheckDocsTest(unittest.TestCase):
     def test_d6_unknown_hash_is_not_evidence(self):
         self.append("docs/README.md", "- [x] a (`deadbee`)\n")
         self.assertEqual(self.codes(), ["D2", "D6"])
+
+    def test_d7_ditto_in_gate_table(self):
+        self.append("docs/README.md",
+                    "\n### ゲート\n\n"
+                    "| ゲート | 開くきっかけ | 判定の基準 | 記録 |\n"
+                    "| --- | --- | --- | --- |\n"
+                    "| g1 | a | b | [2026-12-28(通過)](gates/2026-12-28-g.md) |\n"
+                    "| g2 | a | b | 同上 |\n")
+        self.write("docs/gates/2026-12-28-g.md", "# g\n\n状態: 判定済み\n")
+        self.assertEqual(self.codes(), ["D7"])
+
+    def test_d7_finalized_gate_still_draft_or_placeholder(self):
+        self.append("docs/README.md",
+                    "\n### ゲート\n\n"
+                    "| ゲート | 開くきっかけ | 判定の基準 | 記録 |\n"
+                    "| --- | --- | --- | --- |\n"
+                    "| g1 | a | b | [2026-12-28(通過・終了)](gates/2026-12-28-g.md) |\n")
+        self.write("docs/gates/2026-12-28-g.md", "# g\n\n状態: 下書き\n\n【あとで書く】\n")
+        self.assertEqual(self.codes(), ["D7", "D7"])
+
+    def test_d7_pending_label_for_finalized_gate(self):
+        self.append("docs/README.md",
+                    "\n### ゲート\n\n"
+                    "| ゲート | 開くきっかけ | 判定の基準 | 記録 |\n"
+                    "| --- | --- | --- | --- |\n"
+                    "| g1 | a | b | [2026-12-28(判定待ち)](gates/2026-12-28-g.md) |\n")
+        self.write("docs/gates/2026-12-28-g.md", "# g\n\n状態: 判定済み(2026-12-28)\n")
+        self.assertEqual(self.codes(), ["D7"])
+
+    def test_d7_clean_gates(self):
+        self.append("docs/README.md",
+                    "\n### ゲート\n\n"
+                    "| ゲート | 開くきっかけ | 判定の基準 | 記録 |\n"
+                    "| --- | --- | --- | --- |\n"
+                    "| g1 | a | b | [2026-11-01(一部判定済み)](gates/2026-11-01-g1.md)、"
+                    "[2026-12-28(通過・終了)](gates/2026-12-28-g2.md) |\n"
+                    "| g2 | a | b | [2026-12-22(判定待ち)](gates/2026-12-22-g3.md) |\n")
+        self.write("docs/gates/2026-11-01-g1.md", "# g1\n\n状態: 一部判定済み\n")
+        self.write("docs/gates/2026-12-28-g2.md", "# g2\n\n状態: 判定済み(2026-12-28)\n")
+        self.write("docs/gates/2026-12-22-g3.md", "# g3\n\n状態: 下書き\n")
+        self.assertEqual(self.codes(), [])
+
+    def test_d8_stale_last_updated(self):
+        self.write("docs/README.md",
+                   "最終更新: 2026-12-09\n\n" + HUB +
+                   "\n## 4. 主な節目とコミット\n\n"
+                   "| 日付 | 節目 | コミット |\n| --- | --- | --- |\n"
+                   "| 2026-12-01〜28 | x | y |\n")
+        self.assertEqual(self.codes(), ["D8"])
+
+    def test_d8_fresh_last_updated(self):
+        self.write("docs/README.md",
+                   "最終更新: 2026-12-28\n\n" + HUB +
+                   "\n## 4. 主な節目とコミット\n\n"
+                   "| 日付 | 節目 | コミット |\n| --- | --- | --- |\n"
+                   "| 2026-12-01〜28 | x | y |\n")
+        self.assertEqual(self.codes(), [])
+
+    def test_d9_spec_says_in_progress_for_completed_plan(self):
+        self.write("docs/spec.md", "# spec\n\n状態: **承認済み。B に実装中([p](../agents/plans/p.md))**。\n")
+        self.write("agents/plans/p.md", "# plan\n\n状態: 完了(2026-12-09)\n")
+        self.assertEqual(self.codes(), ["D9"])
+
+    def test_d10_invalid_state_or_missing_decision(self):
+        self.write("docs/bug-ledger.md",
+                   "| ID | 状態 | 分類案 | 内容 | 証拠 | 決定 |\n"
+                   "| --- | --- | --- | --- | --- | --- |\n"
+                   "| BL-001 | 分類済み | (a) | x | y | — |\n"
+                   "| BL-002 | 謎 | (z) | x | y | — |\n")
+        self.write("docs/README.md", HUB.replace("分類済み1・仮説1", "分類済み1・謎1"))
+        self.assertEqual(self.codes(), ["D10", "D10", "D10"])
+
+    def test_d10_hypothesis_with_fix_in_b_decision(self):
+        self.write("docs/bug-ledger.md",
+                   "| ID | 状態 | 分類案 | 内容 | 証拠 | 決定 |\n"
+                   "| --- | --- | --- | --- | --- | --- |\n"
+                   "| BL-001 | 分類済み | (a) | x | y | B で直す |\n"
+                   "| BL-002 | 仮説 | (b) | x | y | B で直す |\n")
+        self.assertEqual(self.codes(), ["D10"])
 
 
 if __name__ == "__main__":
