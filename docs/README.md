@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-28(文書整合チェック D7〜D10・pre-commit hook・作業棚卸し `check_workspace.py` の導入と二重管理の整理)
+最終更新: 2026-12-28(BL-002 の B での修正(`96dfdb4`)と TSan 回帰テスト・バイト一致・回帰検証を反映)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -57,10 +57,10 @@
 - [x] ハーネスの判定(T1〜T14)の条件5: [harness-injection-validation.md](harness-injection-validation.md)(T1・T3・T4・T11・T13 と T10・T12 の未確認分岐)および [ros-free-harness.md](../agents/plans/ros-free-harness.md) §10(T2・T5・T6・T7・T8・T10 NaN・T12 種別列・T14。T9 は計測で合否にしない)
 - [ ] 完了条件の外: 入力の生成器、性能の計測、サニタイザでの実行(ハーネス差分の別セッションレビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み)
 
-**フェーズ1**(台帳34件(分類済み18・再現済み2・仮説14))
+**フェーズ1**(台帳34件(分類済み19・再現済み1・仮説14))
 
 - [ ] 台帳のすべての項目に状態と分類がある
-- [x] 再現済みのものに決定が記録されている([bug-ledger.md](bug-ledger.md)。2026-11-18 に再現・起票した BL-028・BL-030・BL-032・BL-033 は保留、BL-029・BL-031 は B で直した。2026-12-28 に TSan で再現した BL-002 は「再現したら B で直す」、同日再現・起票した BL-034 は「保留(分類確定・修正要否は別途)」と決定済み)
+- [x] 再現済みのものに決定が記録されている([bug-ledger.md](bug-ledger.md)。2026-11-18 に再現・起票した BL-028・BL-030・BL-032・BL-033 は保留、BL-029・BL-031 は B で直した。2026-12-28 に TSan で再現した BL-002 は B で直した(`96dfdb4`)、同日再現・起票した BL-034 は「保留(分類確定・修正要否は別途)」と決定済み)
 - [ ] 終了条件: 計画書の手段の表を一通り実行した
   - [ ] ASan/UBSan/MSan で開発用データを実行(ASan+UBSan(`float-cast-overflow` を追加)で開発用の2本を `pointlio_offline` で実行した(`00d366c`、2026-11-17、各1回)。BL-015・BL-018 を再現し、ASan の報告はなかった。両方を直した後の `c4db749` と、BL-029 を直した後の `87ae426`、BL-031 を直した後の `4187b0a` では、UBSan と ASan の報告は0件。2026-12-28 に ROS 経路(`pointlio_mapping`、`detect_leaks=0`)も実行し `avia` 487/487・`ouster` 887/1985 姿勢で報告0件([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))。MSan は固定イメージの環境制約(GCC 9 のみ・未計装ライブラリ)で未実行)
   - [x] TSan([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)。BL-002 を両 bag で再現)
@@ -85,8 +85,7 @@
 1. 前処理の L1 テストとゴールデン出力、(a, r) の登録(人の承認が要る)と注入による確認を揃えたら、[ひな形](../agents/plans/template.md)から前処理のプランを作る(B のトレース実装は [trace-b.md](../agents/plans/trace-b.md) で完了)
 2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
-4. 台帳: BL-002 の B での修正(2026-12-28 に TSan で再現済み)
-5. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
+4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
 ### 人の判断を待っているもの
 
@@ -202,7 +201,7 @@ flowchart TD
 | 2026-11-30 | B のトレース実装の手順10(再実行ツールの土台と S1a・S1b) | `3231ab6`・[レビュー記録](../agents/records/trace-b.md#手順10の実装とレビュー2026-11-30) |
 | 2026-11-30 | B のトレース実装の手順11(S2a〜S3c の再実行) | [独立再レビューの記録](../agents/records/trace-b.md#手順11の独立再レビュー2026-11-30) |
 | 2026-12-01〜09 | B のトレース実装の手順12〜17完了(S0〜S9 再実行、J1〜J5 照合・注入、最終検証・回帰確認) | `e3c2c4b`・`5f1f9a0`・`c78bfe1`・`bf8afe6`・[手順17の実施記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09) |
-| 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、J1〜J4 決定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy` | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) |
+| 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、J1〜J4 決定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、TSan 競合 0 件) | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4` |
 
 ## 5. 更新・点検・ゲートの手順
 
