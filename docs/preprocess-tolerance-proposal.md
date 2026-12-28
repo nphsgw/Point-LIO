@@ -1,6 +1,6 @@
 # 前処理の範囲の基準(登録案)
 
-状態: **提案(人の承認待ち)**。承認後に専用コミットで[事前登録](metrics-preregistration.md)の付録へ登録する。本範囲の定義は [preprocess-definition.md](preprocess-definition.md)。
+状態: **承認済み(2026-12-28、人の判断)**。[事前登録](metrics-preregistration.md)の付録に登録した。本範囲の定義は [preprocess-definition.md](preprocess-definition.md)。
 
 L2 は次の 2 つを併用する(2026-12-22 方針合意):
 
