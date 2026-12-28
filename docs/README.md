@@ -37,7 +37,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認) |
+| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(判定待ち)](gates/2026-12-22-preprocess-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | 同上 |
@@ -181,11 +181,13 @@ flowchart TD
 | [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、封印した最終評価用データ |
 | [harness-input-format.md](harness-input-format.md) | 仕様 | 入力ファイル(PLIN)の形式 |
 | [state-definition.md](state-definition.md) | 仕様 | 状態・誤差状態・座標系・単位(§6 の条件1) |
+| [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
 | [trace-format.md](trace-format.md) | 仕様 | 段階ごとの記録の形式(前処理から後の L2) |
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
+| [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |
 | [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
@@ -198,8 +200,10 @@ flowchart TD
 | [bl011-b-fix-validation.md](bl011-b-fix-validation.md) | 記録 | BL-011 の B での修正と検証 |
 | [metrics-preregistration-revision-proposal.md](metrics-preregistration-revision-proposal.md) | 履歴 | J1〜J6 に組み替えた理由 |
 | [math-tolerance-proposal.md](math-tolerance-proposal.md) | 履歴 | 数学の範囲の (a, r) の導出 |
+| [preprocess-tolerance-proposal.md](preprocess-tolerance-proposal.md) | 提案 | 前処理の範囲の (a, r) の登録案と根拠 |
 | [gates/template.md](gates/template.md) | ひな形 | ゲートの記録を作るとき |
 | [gates/2026-11-01-phase0-exit-phase1-cutoff.md](gates/2026-11-01-phase0-exit-phase1-cutoff.md) | 記録(ゲート) | フェーズ0の終了とフェーズ1の打ち切りの判断材料 |
+| [gates/2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) | 記録(ゲート) | 前処理の範囲の着手の判断材料 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
 | [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code と Codex で共通に使う subagent への依頼書と、改善の記録 |
