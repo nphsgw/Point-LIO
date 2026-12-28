@@ -32,7 +32,7 @@
 | 加速度(状態 `acc`・`ba`・`gravity`、IMU 観測の残差) | m/s²。範囲内では、IMU 観測の残差で生の値に `G_m_s2 / acc_norm` を掛ける(`src/Estimator.cpp` 328 行)だけ。予測は入力を使わない(`get_f_output` は `in` を参照しない)。`src/laserMapping.cpp` 802・812・922・945 行の換算は範囲外の `kf_input` の経路 | — |
 | `G_m_s2` | m/s²。既定 9.81。最初のフレームで必ず、設定 `gravity` のノルムで上書きされる(`src/laserMapping.cpp` 436 行、`flg_first_scan` の中で `if(imu_en)` の外)。正準設定は `gravity: [0, 0, -9.81]` なので 9.81 のままの見込み(実行では未確認) | — |
 | 飽和の閾値 | 生の単位のまま比べる: `fabs(angvel_avr(i)) >= 0.99 * satu_gyro`、`fabs(acc_avr(i)) >= 0.99 * satu_acc`(`src/Estimator.cpp` 330〜364 行)。`satu_acc` は Avia 3.0(g)、Ouster 30.0(m/s²) | — |
-| 点の時刻 | 前処理の範囲で定義する(`timestamp_unit`: Avia 1、Ouster 3)。この文書の対象外 | — |
+| 点の時刻 | 前処理の範囲で定義する([preprocess-definition.md](preprocess-definition.md)。`timestamp_unit`: Avia 1、Ouster 3)。この文書の対象外 | — |
 | IMU の時刻の丸め | 受信時に `fromSec(toSec() − timediff_imu_wrt_lidar − time_lag_IMU_wtr_lidar)` で往復する(`src/li_initialization.cpp` 190 行。範囲内では引く値は 0)。1.6e9 秒台の double の刻みは約 2.4e-7 秒なので、ナノ秒の値が変わりうる。C は同じ丸めを再現する(J1 の時刻の完全一致に効く)。実データで値が変わるかは未確認 | — |
 
 ## 4. 状態 `state_output`

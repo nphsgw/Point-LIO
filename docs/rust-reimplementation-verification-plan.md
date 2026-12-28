@@ -272,6 +272,7 @@ B 全体の完成は移植の前提にしない。範囲ごとに上の5つを�
    - 5節の4(事前登録の改訂回数): `b626613`(最終地図の定義)は改訂回数に含めず、現行の6回改訂のまま確定する
    - 5節の5(台帳 BL-007・BL-012 の証拠欄): 現状維持(再現記録は決定欄に残したまま)で閉じる
 4. **J4(起票候補8件の採否)**: 再現済みの `SigHandle(int)`(`src/laserMapping.cpp` 53〜58 行。ROS 経路のみ、TSan で async-signal-unsafe / `errno` 破壊を再現)のみ台帳に **BL-034** として起票する(状態: 再現済み、分類案: `(a)`、決定: 保留。分類確定と修正要否は別途)。範囲外・未使用経路の7件は起票見送りとして閉じ、各記録に留める: `disB` 未初期化・`plane_judge` の `two_dis`・`S2_w_expw_` の `return` 欠落・`StatGridPoints` 狭小化([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) §4.3)、`GetClosestPoint` 単点版の `NNPoint` 欠落・`prop_at_freq_of_imu: false` の S4g 記録([trace-b 実施記録](../agents/records/trace-b.md) の手順4・手順5)、`offline_main.cpp` の `cut_frame` 不一致([ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 #4)。なお BL-031 決定欄の `filter_field_name` 経路の起票候補は今回の J4 対象外として据え置く
+5. **前処理の範囲の着手ゲート通過([2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md))**: 前処理の `(a, r)` を事前登録付録へ登録(`d2471f1`)、`golden/preprocess/` を正式書き出し・本注入確認通過(`f196e5e`)、台帳の仮説 5 件(BL-013・BL-020 は仕様固定、BL-017・BL-022・BL-024 は範囲外保留)を分類確定し、`agents/plans/preprocess.md` を承認した(`56af7b7`)
 
 ## 次の作業
 

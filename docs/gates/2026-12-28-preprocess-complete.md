@@ -2,7 +2,7 @@
 
 状態: 下書き
 判定の基準: [計画書](../rust-reimplementation-verification-plan.md) フェーズ3の完了条件(範囲ごと: 前処理)
-対象のコミット: `feat/rust-preprocess` の `4b77f1e`(土台 `dev` の `56af7b7`)
+対象のコミット: `dev` の `4b77f1e`(土台 `56af7b7`、記録 `3eabc08`)
 
 手順は [docs/README.md](../README.md) の5節「ゲートの手順」。判定の後は書き換えない。
 

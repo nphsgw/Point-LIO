@@ -22,12 +22,12 @@ C++14 / ROS1(catkin)/ Eigen3 / PCL 1.8 / OpenMP(任意)。READMEの動作確認�
 | include/IKFoM/ | 状態推定(多様体 ESEKF) |
 | config/, launch/ | センサ別設定(avia, horizon, ouster64, velody16) |
 | eval/ | 評価用の実行スクリプト、評価 bag 向けの起動・設定の上書き、正準設定(eval/config/canonical) |
-| tests/harness/ | 実行ハーネスのテスト(T1〜T14) |
+| tests/ | 検証テスト(harness: T1〜T14、math: 数学 L1・TSan 回帰、preprocess: 前処理 L1・ゴールデン照合・注入確認、trace: トレース J1〜J5・契約テスト、docs: 文書整合・作業状態棚卸し) |
 | docs/ | 計画・仕様 |
 | agents/ | 開発ルール・手順・移植ごとのプラン |
 | rust/ | Rust 実装(C)。Cargo のワークスペースで、範囲ごとに crate を置く。範囲ごとの状態は [docs/README.md](docs/README.md) の1節 |
 
-bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-input`、実行結果は `~/data/slamrun-runs`(いずれもリポジトリ外。[docs/evaluation-data.md](docs/evaluation-data.md))。ゴールデン出力は golden/(数学と状態の表現は golden/math)。
+bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-input`、実行結果は `~/data/slamrun-runs`(いずれもリポジトリ外。[docs/evaluation-data.md](docs/evaluation-data.md))。ゴールデン出力は golden/(数学と状態の表現は golden/math、前処理は golden/preprocess)。
 
 ## 主要コマンド
 

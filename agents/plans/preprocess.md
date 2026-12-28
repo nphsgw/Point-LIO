@@ -1,11 +1,11 @@
 # プラン: 前処理(S2a・S2b・S3a・S3b)
 
 状態: 承認済み(2026-12-28、人の判断)
-元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[前処理の定義](../../docs/preprocess-definition.md)、[前処理の基準(登録案)](../../docs/preprocess-tolerance-proposal.md)、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[入力形式](../../docs/harness-input-format.md)、[台帳](../../docs/bug-ledger.md) BL-003・BL-007・BL-009・BL-013・BL-015・BL-017・BL-020・BL-022・BL-024・BL-029・BL-031
+元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[前処理の定義](../../docs/preprocess-definition.md)、[前処理の基準](../../docs/preprocess-tolerance-proposal.md)、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[入力形式](../../docs/harness-input-format.md)、[台帳](../../docs/bug-ledger.md) BL-003・BL-007・BL-009・BL-013・BL-015・BL-017・BL-020・BL-022・BL-024・BL-029・BL-031
 
 ## 1. 概要
 
-前処理の 4 段階(S2a: Avia/Ouster 点群前処理と PLIN の `CustomMsg`/`PointCloud2` デコード、S2b: `StableVoxelGrid`・安定時刻ソート・`time_compressing`、S3a: `ImuProcess::Process`/`IMU_init`、S3b: `init_attitude`/`ImuProcess::Set_init`)を Rust クレート `rust/pointlio-preprocess` へ移し、部品ゴールデン出力(`golden/preprocess/`、承認後に確定)と、開発用 2 本の B 完全トレース(S2a〜S3b 段階)の双方で事前登録の基準内に一致させる。
+前処理の 4 段階(S2a: Avia/Ouster 点群前処理と PLIN の `CustomMsg`/`PointCloud2` デコード、S2b: `StableVoxelGrid`・安定時刻ソート・`time_compressing`、S3a: `ImuProcess::Process`/`IMU_init`、S3b: `init_attitude`/`ImuProcess::Set_init`)を Rust クレート `rust/pointlio-preprocess` へ移し、部品ゴールデン出力(`golden/preprocess/`、`f196e5e` で確定)と、開発用 2 本の B 完全トレース(S2a〜S3b 段階)の双方で事前登録の基準内に一致させる。
 
 完了すると、計画書 §6 の移す順で 2 番目の範囲が完了し、次の iVox・推定器・イベントループがそのまま使える前処理と初期化の型・処理が揃う。
 
@@ -13,8 +13,7 @@
 
 - 最初の範囲「数学と状態の表現」([math-state.md](math-state.md))は完了済み(`rust/pointlio-math`)。
 - B 側へのトレース実装([trace-b.md](trace-b.md))は手順 17 まで完了し、開発用 2 本の完全トレース取得・形式検証・J1〜J5 照合・再実行の道具が揃っている。
-- 前処理に関わる B の修正(BL-007・BL-009・BL-015・BL-029・BL-031)は反映済み。BL-003 は仕様固定済み。仮説 5 件(BL-013・BL-017・BL-020・BL-022・BL-024)の扱いは着手ゲート([2026-12-22-preprocess-start.md](../../docs/gates/2026-12-22-preprocess-start.md))で正式判定する。
-- 着手には、(a, r) の付録登録、`golden/preprocess/` の正式書き出し、着手ゲートの判定、本プランのレビューと承認が要る。
+- 前処理に関わる B の修正(BL-007・BL-009・BL-015・BL-029・BL-031)は反映済み。BL-003 は仕様固定済み。BL-013・BL-017・BL-020・BL-022・BL-024 の扱い、`(a, r)` の付録登録(`d2471f1`)、`golden/preprocess/` の正式書き出し(`f196e5e`)、本プランの承認は、2026-12-28 の着手ゲート([2026-12-22-preprocess-start.md](../../docs/gates/2026-12-22-preprocess-start.md))で承認・反映済み。
 
 ## 3. 詳細設計
 
@@ -49,7 +48,7 @@ rust/pointlio-preprocess/
 | `StableVoxelGrid`・`sort_by_time_and_remap`(`src/point_order.h`) | `voxel::stable_voxel_grid`, `voxel::sort_by_time_and_remap` | BL-007 安定ソート(`slice::sort_by` は安定)、`CentroidPoint` の `f32` 入力順加算 + `f32(count)` 除算。BL-015 空入力、BL-029 全非有限、BL-031 `is_dense` 無視のスキップ、添字オーバーフロー(`dx*dy*dz > i32::MAX`)時のコピー分岐を再現。`assignment` の未寄与は `u32::MAX` |
 | `time_compressing`(`include/common_lib.h` 140〜165 行) | `voxel::time_compressing` | 空点群で `[1]` を返す上流挙動(BL-017)を保つ(呼び出し側で範囲外判定) |
 | `ImuProcess::Process`・`IMU_init`(`src/IMU_Processing.cpp` 86〜162 行) | `imu::ImuProcess` | BL-013(`meas.imu` を呼び出し側がクリアしない積み上がり)を再現。`MAX_INI_COUNT = 100` |
-| `init_attitude`・`Set_init`(`src/laserMapping.cpp` 486〜503 行、`src/IMU_Processing.cpp` 49〜84 行) | `imu::init_attitude`, `imu::set_init` | `hat_grav = [[0, gz, -gy], [-gz, 0, gx], [gy, -gx, 0]]`。分岐 1 は BL-009 の 180° 回転。分岐 2 は `pointlio_math::so3::exp3`(閾値 `1e-5`)を使う。`mean_acc.norm() == 0`(BL-024)は範囲外としてエラーにするか NaN 検出で停止 |
+| `init_attitude`・`Set_init`(`src/laserMapping.cpp` 486〜503 行、`src/IMU_Processing.cpp` 49〜84 行) | `imu::init_attitude`, `imu::set_init` | `hat_grav = [[0, gz, -gy], [-gz, 0, gx], [gy, -gx, 0]]`。分岐 1 は BL-009 の 180° 回転。分岐 2 は `pointlio_math::so3::exp3`(閾値 `1e-5`)を使う。`mean_acc.norm() == 0`(BL-024)は範囲外エラー(`ZeroMeanAcc`)で停止 |
 
 ### 3.3 ビルドと実行環境
 
@@ -65,7 +64,7 @@ rust/pointlio-preprocess/
 ## 4. テスト影響範囲
 
 - 既存の C++ ソース(`src/`・`include/`)、`golden/math/`、`rust/pointlio-math/` は変更しない。
-- 追加先: `rust/pointlio-preprocess/`、`rust/Cargo.toml`(ワークスペースメンバー追加)、`rust/Cargo.lock`、`rust/run_preprocess_golden.sh`。
+- 追加先: `rust/pointlio-preprocess/`、`rust/Cargo.toml`(ワークスペースメンバー追加)、`rust/Cargo.lock`、`rust/run_preprocess_golden.sh`、`rust/run_preprocess_trace_replay.sh`。
 
 ## 5. 新規テストケース
 
@@ -101,8 +100,6 @@ rust/pointlio-preprocess/
 | 部品ゴールデン照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_preprocess_golden.sh <リポジトリ外の新しい出力ディレクトリ>` | 承認済み `golden/preprocess/SHA256SUMS` 一致 |
 | 実トレース S2a〜S3b 照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_preprocess_trace_replay.sh <avia-quick-shack\|ouster-nc-quad-easy> <Bトレース出力先> <リポジトリ外の新しい出力ディレクトリ>` | 開発用 2 本 PLIN・B 完全トレース(`mode=0, writer=0`) |
 | clippy / fmt | リポジトリ直下(Docker) | `rust/run.sh clippy --release --locked --offline --all-targets -- -D warnings` / `rust/run.sh fmt --all -- --check` | `point-lio-rust` |
-
-完了時に実行結果と未検証の範囲を追記する。
 
 ## 8. スコープ外
 

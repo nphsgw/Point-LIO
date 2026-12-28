@@ -63,7 +63,7 @@ S1a・S1b(受信・同期)はイベントループの範囲、S3c(初期地図)�
 
 1. `pl_surf`・`pl_corn`・`pl_full` と `source_indices` をクリアし、`pl_full.resize(plsize)`(`plsize = msg->point_num`)で既定値の `PointXYZINormal`(x = y = z = 0)を確保する。
 2. ループは **`i = 1` から `plsize - 1`**(`i = 0` は必ず捨てる。台帳 BL-020)。
-   - `plsize > msg->points.size()` は範囲外の読み出しになる(台帳 BL-022。C では入力契約違反としてエラーにするか境界チェック方針をプランで定める)。
+   - `plsize > msg->points.size()` は範囲外の読み出しになる(台帳 BL-022。C では入力契約違反として範囲外エラーで停止する。[preprocess.md](../agents/plans/preprocess.md) §3.2)。
 3. フィルタ条件:
    `msg->points[i].line < N_SCANS && ((msg->points[i].tag & 0x30) == 0x10 || (msg->points[i].tag & 0x30) == 0x00)`
    を通った点ごとに `valid_num` を 1 増やし、`valid_num % point_filter_num == 0` の点だけを処理する。
@@ -150,18 +150,20 @@ S1a・S1b(受信・同期)はイベントループの範囲、S3c(初期地図)�
 
 - `Set_init` は `acos(align_cos)` で回転角を求めるため、小角や π 近傍で条件数が `1 / sin(θ)` となり、角度誤差が `~u / sin(θ)` に拡大する。L1 テスト(`tests/preprocess/preprocess_tests.cpp`)では `‖g‖ = 9.81` のとき、`θ = 1.1e-5` で `‖r·t − g‖ = 4.41e-11`、`θ = 2.0e-5` で `8.12e-12` であった(分岐 2 の一般角 50 件は `≤ 1e-13 · ‖g‖`)。
 
-## 7. 関連するバグ台帳の整理
+## 7. 関連するバグ台帳の項目
 
-| 台帳 ID | 現状 | 本範囲での扱い(2026-12-22 方針合意、正式判定は着手ゲート) |
-| --- | --- | --- |
-| BL-003 | 分類済み(仕様固定) | C は `PointCloud2` の `fields` をフィールド名で解釈する |
-| BL-007 | 分類済み(B で修正 `80d49a1`) | `StableVoxelGrid` と `sort_by_time` の安定ソート・入力順加算を再現 |
-| BL-009 | 分類済み(B で修正 `aa219a5`) | `Set_init` 分岐 1 の 180° 回転を再現 |
-| BL-015 | 分類済み(B で修正 `fe28e4d`) | 空入力で空出力を返す |
-| BL-029 | 分類済み(B で修正 `87ae426`) | `min_p > max_p`(全非有限)で空出力を返す |
-| BL-031 | 分類済み(B で修正 `4187b0a`) | `is_dense` によらず非有限点を飛ばす |
-| BL-013 | 仮説 | B は変えず上流挙動(`Measures.imu` の積み上がり)を仕様として固定する方針(ゲートで正式判定) |
-| BL-020 | 仮説 | B は変えず上流挙動(`i = 1` 開始、`pl_full[i - 1]` との比較)を仕様として固定する方針(ゲートで正式判定) |
-| BL-017 | 仮説 | 範囲外入力(初期化後 `feats_down_size == 0`)として保留・明記する方針(ゲートで正式判定) |
-| BL-022 | 仮説 | 範囲外入力(`point_num > points.size()`)として保留・明記する方針(ゲートで正式判定) |
-| BL-024 | 仮説 | 範囲外入力(`mean_acc.norm() == 0`)として保留・明記する方針(ゲートで正式判定) |
+状態・決定・修正コミットの正本は [bug-ledger.md](bug-ledger.md)。本仕様で反映する扱い(2026-12-28 の着手ゲート [2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) で確定済み):
+
+| 台帳 ID | 本仕様での扱い |
+| --- | --- |
+| BL-003 | C は `PointCloud2` の `fields` をフィールド名で解釈する |
+| BL-007 | `StableVoxelGrid` と `sort_by_time` の安定ソート・入力順加算を再現 |
+| BL-009 | `Set_init` 分岐 1 の 180° 回転を再現 |
+| BL-015 | 空入力で空出力を返す |
+| BL-029 | `min_p > max_p`(全非有限)で空出力を返す |
+| BL-031 | `is_dense` によらず非有限点を飛ばす |
+| BL-013 | 仕様として固定(B は変えず、初期化中の `Measures.imu` の積み上がりを C で再現) |
+| BL-020 | 仕様として固定(B は変えず、`i = 1` 開始と `pl_full[i - 1]` との比較を C で再現) |
+| BL-017 | 範囲外入力(初期化後 `feats_down_size == 0`)として保留。B は変えない |
+| BL-022 | 範囲外入力(`point_num > points.size()`)として保留。B は変えず、C は範囲外エラーで停止 |
+| BL-024 | 範囲外入力(`mean_acc.norm() == 0`)として保留。B は変えず、C は範囲外エラーで停止 |
