@@ -152,6 +152,7 @@ flowchart TD
 | [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
 | [trace-format.md](trace-format.md) | 仕様 | 段階ごとの記録の形式(前処理から後の L2) |
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
+| [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
