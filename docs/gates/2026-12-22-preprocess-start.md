@@ -1,14 +1,14 @@
 # ゲート: 前処理の範囲の着手(2026-12-22)
 
-状態: 下書き
+状態: 判定済み(2026-12-28)
 判定の基準: [計画書](../rust-reimplementation-verification-plan.md) §6 の5条件(前処理の範囲: S2a・S2b・S3a・S3b)
-対象のコミット: `dev` の `8b49a38` 上の作業ブランチ `feat/preprocess-prep`(未コミット)
+対象のコミット: `dev` の `7ededf9` 上の作業ブランチ `feat/preprocess-approval`(基準登録 `d2471f1`・ゴールデン正式書き出し `f196e5e` を含む)
 
 手順は [docs/README.md](../README.md) の5節「ゲートの手順」。判定の後は書き換えない。
 
 ## 1. 検査スクリプト
 
-`python3 -B tests/docs/check_docs.py`: 終了 0(`checked 38 documents, 0 findings`)。`python3 -B tests/docs/test_check_docs.py`: 終了 0(`Ran 13 tests`, `OK`)。
+`python3 -B tests/docs/check_docs.py`: 終了 0(`checked 42 documents, 0 findings`)。`python3 -B tests/docs/test_check_docs.py`: 終了 0(`Ran 22 tests`, `OK`)。
 
 ## 2. 判定の基準ごとの状況
 
@@ -16,11 +16,11 @@
 
 | 基準(計画書 §6) | 状況 | 根拠 |
 | --- | --- | --- |
-| 1. モード・座標系・単位・定義が文書になっている | 満たす(下書き完了、レビュー待ち) | [preprocess-definition.md](../preprocess-definition.md)(`timestamp_unit`、Avia/Ouster フィルタ、`p_pre->det_range = 1000.0`、`StableVoxelGrid`/重心、`time_compressing`、`IMU_init`、`Set_init` の 3 分岐と小角条件数)。[state-definition.md](../state-definition.md) と接続 |
-| 2. 台帳で B の修正と未解決事項が辿れる | 判断が要る | 分類済み 6 件(BL-003 仕様固定、BL-007 `80d49a1`、BL-009 `aa219a5`、BL-015 `fe28e4d`、BL-029 `87ae426`、BL-031 `4187b0a`)は済。仮説 5 件(BL-013・BL-017・BL-020・BL-022・BL-024)の正式な分類・決定の台帳反映が承認待ち([bug-ledger.md](../bug-ledger.md)) |
-| 3. L1 テストと L2 差分試験が実行できる | 判断が要る(部品ゴールデンの正式書き出しが承認待ち) | L1: `tests/preprocess/preprocess_tests.cpp`(12/12 PASS)。既存回帰: `math_tests` 30/30・`ub_tests` 3/3 PASS。トレース: [trace-b.md](../../agents/plans/trace-b.md) 手順 17 完了。部品ゴールデン: `tests/preprocess/preprocess_golden.cpp` でスクラッチ領域 5 ファイル生成・2 回決定性 `cmp` 一致・`check` 一致を確認済み(`golden/preprocess/` への正式書き出しは承認待ち) |
+| 1. モード・座標系・単位・定義が文書になっている | 満たす | [preprocess-definition.md](../preprocess-definition.md)(`timestamp_unit`、Avia/Ouster フィルタ、`p_pre->det_range = 1000.0`、`StableVoxelGrid`/重心、`time_compressing`、`IMU_init`、`Set_init` の 3 分岐と小角条件数)。[state-definition.md](../state-definition.md) と接続 |
+| 2. 台帳で B の修正と未解決事項が辿れる | 満たす | 分類済み 6 件(BL-003 仕様固定、BL-007 `80d49a1`、BL-009 `aa219a5`、BL-015 `fe28e4d`、BL-029 `87ae426`、BL-031 `4187b0a`)に加え、仮説 5 件(BL-013・BL-020 は仕様として固定、BL-017・BL-022・BL-024 は範囲外入力として保留)を 2026-12-28 に台帳反映済み([bug-ledger.md](../bug-ledger.md)) |
+| 3. L1 テストと L2 差分試験が実行できる | 満たす | L1: `tests/preprocess/preprocess_tests.cpp`(12/12 PASS)。既存回帰: `math_tests` 30/30・`ub_tests` 3/3 PASS。トレース: [trace-b.md](../../agents/plans/trace-b.md) 手順 17 完了。部品ゴールデン: `golden/preprocess/` へ正式書き出し済み(`f196e5e`、5 ファイル `SHA256SUMS`・`run_preprocess_golden.sh check` 通過) |
 | 4. 入力・ソース・依存・設定が再現できる | 満たす | `point-lio-noetic:latest` = `:pinned` の ID 一致、`point-lio-rust` 確認済み。開発用 2 本 PLIN は [evaluation-data.md](../evaluation-data.md) の SHA256 と一致(トレース手順 17 実施記録)。`OMP_NUM_THREADS=1`・`--network none`・対象絞りビルドで実行 |
-| 5. 合否判定が注入した誤りを検出できる | 判断が要る(`(a, r)` の付録登録が承認待ち) | 登録案: [preprocess-tolerance-proposal.md](../preprocess-tolerance-proposal.md)。照合器契約テスト(`test_compare_preprocess_golden.py`) 6/6 PASS。注入確認(`run_preprocess_injections.sh`)で無注入対照通過＋全 7 障害注入が狙いどおりの部品のみを落とすことを確認(初回に `s3b_bl009_mirror` で照合器の鏡映見逃しを発見・修正し、再実行で全通過)。付録登録後に `golden/preprocess/` に対して本実行する |
+| 5. 合否判定が注入した誤りを検出できる | 満たす | `(a, r)` を [metrics-preregistration.md](../metrics-preregistration.md) 付録に登録済み(`d2471f1`、[preprocess-tolerance-proposal.md](../preprocess-tolerance-proposal.md))。照合器契約テスト(`test_compare_preprocess_golden.py`) 6/6 PASS。正式書き出し後の `golden/preprocess/` に対する本注入確認(`run_preprocess_injections.sh golden/preprocess ~/data/slamrun-runs/preprocess-injections-20261228`)で無注入対照通過＋全 7 障害注入が狙いどおりの部品のみ FAIL を確認 |
 
 ## 3. 実績
 
@@ -49,12 +49,14 @@
   5. [preprocess.md](../../agents/plans/preprocess.md) の承認後、Rust `pointlio-preprocess` の実装へ着手
 - 主なリスク: `s3b_init_attitude` で `acos(align_cos)` の小角/π 近傍条件数が大きいため、C 側で `dot`/`norm` の演算順を Eigen 3.3.7 と一致させる必要がある。
 
-## 5. 判断待ち
+## 5. 判断事項(確定済み)
 
-1. **前処理の `(a, r)` 付録登録**: [preprocess-tolerance-proposal.md](../preprocess-tolerance-proposal.md) の基準を承認するか。推奨: 案のとおり承認(固定摂動・全 7 注入を検出確認済み)。
-2. **`golden/preprocess/` の正式書き出し**: スクラッチ検証済みの `PLPREG01` v1(5 ファイル、合計約 137 KB)をリポジトリ内 `golden/preprocess/` へ書き出し、`README.md`・`SHA256SUMS` とともに専用コミットにすることを承認するか。
-3. **台帳仮説 5 件の正式分類・決定**: BL-013・BL-020 を「仕様として固定」、BL-017・BL-022・BL-024 を「範囲外入力として保留」として台帳に反映するか(2026-12-22 事前合意に沿った確認)。
-4. **着手ゲートの通過判定とプラン承認**: 上記 1〜3 の反映をもって前処理の範囲を着手可とし、[preprocess.md](../../agents/plans/preprocess.md) を承認済みにしてよいか。
+2026-12-28、人の判断で以下 1〜4 をすべて承認・確定した:
+
+1. **前処理の `(a, r)` 付録登録**: 承認。`d2471f1` で [metrics-preregistration.md](../metrics-preregistration.md) 付録へ登録し、[preprocess-tolerance-proposal.md](../preprocess-tolerance-proposal.md) を承認済みとした。
+2. **`golden/preprocess/` の正式書き出し**: 承認。`f196e5e` で `PLPREG01` v1(5 ファイル、合計約 137 KB)をリポジトリ内 `golden/preprocess/` へ書き出し、`README.md`・`SHA256SUMS` とともに専用コミットとした。本注入確認(`~/data/slamrun-runs/preprocess-injections-20261228`)も全 8 モード通過。
+3. **台帳仮説 5 件の正式分類・決定**: 承認。BL-013・BL-020 を「仕様として固定」、BL-017・BL-022・BL-024 を「範囲外入力として保留」として [bug-ledger.md](../bug-ledger.md) に反映済み。
+4. **着手ゲートの通過判定とプラン承認**: 承認。前処理の範囲を着手可とし、[preprocess.md](../../agents/plans/preprocess.md) を承認済みとした。
 
 ## 6. 台帳の滞留と持ち越した未検証事項
 
@@ -70,7 +72,6 @@
 
 持ち越した未検証事項:
 
-- `golden/preprocess/` 正式書き出し後の本注入確認(今回はスクラッチ基準に対して実施)。
 - 開発用 2 本に対する Rust 実装の L2 トレース再実行(S2a〜S3b)。
 - B の変種(V1〜V4)どうしの本範囲の 1 ステップの差。
 - 範囲外の経路(`VELO16`、`HESAIxt32`、`cut_frame`、`con_frame`、`space_down_sample: false`、`imu_en: false`、`extrinsic_est_en: true`、big-endian `PointCloud2`)。
@@ -98,4 +99,4 @@
 
 ## 8. 判定
 
-判定待ち。
+2026-12-28、人の判定: 5 節の 1〜4 をすべて承認し、**前処理の範囲の着手ゲートを通過**。`d2471f1` で `(a, r)` 登録、`f196e5e` で `golden/preprocess/` 正式書き出しおよび本注入確認(`~/data/slamrun-runs/preprocess-injections-20261228`)通過、台帳の仮説 5 件を確定反映し、[preprocess.md](../../agents/plans/preprocess.md) を承認済みとした。

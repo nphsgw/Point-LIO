@@ -1,6 +1,6 @@
 # プラン: 前処理(S2a・S2b・S3a・S3b)
 
-状態: 草案(着手ゲートと基準登録の承認待ち)
+状態: 承認済み(2026-12-28、人の判断)
 元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[前処理の定義](../../docs/preprocess-definition.md)、[前処理の基準(登録案)](../../docs/preprocess-tolerance-proposal.md)、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[入力形式](../../docs/harness-input-format.md)、[台帳](../../docs/bug-ledger.md) BL-003・BL-007・BL-009・BL-013・BL-015・BL-017・BL-020・BL-022・BL-024・BL-029・BL-031
 
 ## 1. 概要

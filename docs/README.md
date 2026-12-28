@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-28(BL-002 の B での修正(`96dfdb4`)と TSan 回帰テスト・バイト一致・回帰検証を反映)
+最終更新: 2026-12-28(前処理の着手ゲート通過・(a, r) 登録(`d2471f1`)・`golden/preprocess/` 正式書き出し(`f196e5e`)・台帳5件確定を反映)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -24,12 +24,12 @@
 | 範囲 | 1 | 2 | 3 | 4 | 5 | 移植 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 数学と状態の表現 | 済 | 済 | 済 | 済 | 済 | 完了([math-state.md](../agents/plans/math-state.md)) |
-| 前処理 | — | — | 未(B のトレースは完了([trace-b.md](../agents/plans/trace-b.md))。前処理の L1・ゴールデン出力が残る) | — | 未((a, r) 未登録) | 未着手 |
+| 前処理 | 済 | 済 | 済 | 済 | 済 | 着手可([preprocess.md](../agents/plans/preprocess.md)) |
 | iVox | — | — | 未 | — | 未 | 未着手 |
 | 推定器 | — | — | 未 | — | 未 | 未着手 |
 | イベントループ | — | — | 未 | — | 未 | 未着手 |
 
-前処理の条件1は[状態の定義](state-definition.md)のモードの節を使う見込みだが、判定の記録がないので「—」とし、範囲の着手のゲートで判定する。条件2は、関わる修正は[台帳](bug-ledger.md)で済んだものがあるが、関わる仮説の扱いを含めて満たしたかは未判断。トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
+トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
 
 ### ゲート
 
@@ -37,7 +37,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(判定待ち)](gates/2026-12-22-preprocess-start.md) |
+| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
@@ -57,7 +57,7 @@
 - [x] ハーネスの判定(T1〜T14)の条件5: [harness-injection-validation.md](harness-injection-validation.md)(T1・T3・T4・T11・T13 と T10・T12 の未確認分岐)および [ros-free-harness.md](../agents/plans/ros-free-harness.md) §10(T2・T5・T6・T7・T8・T10 NaN・T12 種別列・T14。T9 は計測で合否にしない)
 - [ ] 完了条件の外: 入力の生成器、性能の計測、サニタイザでの実行(ハーネス差分の別セッションレビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み)
 
-**フェーズ1**(台帳34件(分類済み19・再現済み1・仮説14))
+**フェーズ1**(台帳34件(分類済み24・再現済み1・仮説9))
 
 - [ ] 台帳のすべての項目に状態と分類がある
 - [x] 再現済みのものに決定が記録されている([bug-ledger.md](bug-ledger.md)。2026-11-18 に再現・起票した BL-028・BL-030・BL-032・BL-033 は保留、BL-029・BL-031 は B で直した。2026-12-28 に TSan で再現した BL-002 は B で直した(`96dfdb4`)、同日再現・起票した BL-034 は「保留(分類確定・修正要否は別途)」と決定済み)
@@ -82,7 +82,7 @@
 
 上から順に優先。状態は1節を見る。
 
-1. 前処理の L1 テストとゴールデン出力、(a, r) の登録(人の承認が要る)と注入による確認を揃えたら、[ひな形](../agents/plans/template.md)から前処理のプランを作る(B のトレース実装は [trace-b.md](../agents/plans/trace-b.md) で完了)
+1. 前処理の範囲(S2a・S2b・S3a・S3b)の Rust 実装([preprocess.md](../agents/plans/preprocess.md) の手順 1〜8)
 2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -91,7 +91,6 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
-- 前処理の着手ゲート([2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) 5節: (a, r) 登録・`golden/preprocess/` 書き出し・仮説5件・プラン承認)
 - 台帳の仮説の分類と決定([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
@@ -171,7 +170,7 @@ flowchart TD
 | [bl011-b-fix-validation.md](bl011-b-fix-validation.md) | 記録 | BL-011 の B での修正と検証 |
 | [metrics-preregistration-revision-proposal.md](metrics-preregistration-revision-proposal.md) | 履歴 | J1〜J6 に組み替えた理由 |
 | [math-tolerance-proposal.md](math-tolerance-proposal.md) | 履歴 | 数学の範囲の (a, r) の導出 |
-| [preprocess-tolerance-proposal.md](preprocess-tolerance-proposal.md) | 提案 | 前処理の範囲の (a, r) の登録案と根拠 |
+| [preprocess-tolerance-proposal.md](preprocess-tolerance-proposal.md) | 履歴 | 前処理の範囲の (a, r) の導出と根拠 |
 | [gates/template.md](gates/template.md) | ひな形 | ゲートの記録を作るとき |
 | [gates/2026-11-01-phase0-exit-phase1-cutoff.md](gates/2026-11-01-phase0-exit-phase1-cutoff.md) | 記録(ゲート) | フェーズ0の終了とフェーズ1の打ち切りの判断材料 |
 | [gates/2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) | 記録(ゲート) | 前処理の範囲の着手の判断材料 |
@@ -202,7 +201,7 @@ flowchart TD
 | 2026-11-30 | B のトレース実装の手順10(再実行ツールの土台と S1a・S1b) | `3231ab6`・[レビュー記録](../agents/records/trace-b.md#手順10の実装とレビュー2026-11-30) |
 | 2026-11-30 | B のトレース実装の手順11(S2a〜S3c の再実行) | [独立再レビューの記録](../agents/records/trace-b.md#手順11の独立再レビュー2026-11-30) |
 | 2026-12-01〜09 | B のトレース実装の手順12〜17完了(S0〜S9 再実行、J1〜J5 照合・注入、最終検証・回帰確認) | `e3c2c4b`・`5f1f9a0`・`c78bfe1`・`bf8afe6`・[手順17の実施記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09) |
-| 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、J1〜J4 決定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、TSan 競合 0 件) | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4` |
+| 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、J1〜J4 決定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、TSan 競合 0 件)。前処理: `(a, r)` 登録(`d2471f1`)、`golden/preprocess/` 正式書き出しと本注入確認(`f196e5e`)、台帳5件確定、着手ゲート通過 | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4`、`d2471f1`、`f196e5e`・[2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
