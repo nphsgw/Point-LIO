@@ -57,10 +57,10 @@ rust/pointlio-preprocess/
 - `RUSTFLAGS`・`target-cpu`・`mul_add` は使わない。`rust/run.sh` は `--network none`・`--locked --offline`。
 - 照合器はホストの `python3` で既存の `tests/preprocess/compare_preprocess_golden.py` と `tests/trace/compare_trace.py` を流用する(Rust 側に新しい照合器を作らない)。
 
-### 3.4 要確認事項
+### 3.4 確定した詳細(旧「要確認事項」)
 
-- `preprocess_trace_replay` の入出力形式: トレース形式 v6(`PLTRACE\0`)の S2a〜S3b だけを読み書きし、既存の `compare_trace.py j1/j3/j4` に通すか、専用の軽量検証とするか(実装前のプランレビューで確定)。
-- `s2b_downsample` の `min_b` / `ijk` の `f32`/`f64` キャスト境界が開発用 2 本の全フレームでビット一致すること(実装時の L2 検証で確認)。
+- `preprocess_trace_replay` の入出力形式: B の `PLTRACE\0` v6 完全トレースを `BufReader::seek_relative` でストリーミング走査し(S1a/S1b/S2a/S2b/S3a/S3b 以外はスキップ)、S1a IMU・S2a・S2b はバイト完全一致検証、S3a・S3b は `PLPREG01` v1(`base`/`cand`)へ書き出して既存の無改変 `tests/preprocess/compare_preprocess_golden.py` で照合する方式で確定した。
+- `s2b_downsample` の `min_b` / `ijk` キャスト境界: 開発用 2 本の全フレーム(`avia` 490 フレーム、`ouster` 1991 フレーム)でビット一致を確認済み。
 
 ## 4. テスト影響範囲
 
@@ -84,14 +84,14 @@ rust/pointlio-preprocess/
 
 ## 6. 実装順
 
-- [ ] 手順1: ワークスペースへ `rust/pointlio-preprocess` を追加し、`golden.rs`・`bin/preprocess_golden.rs`・`rust/run_preprocess_golden.sh` の骨組みと仮実装(NaN / 0)で Red を確認する
-- [ ] 手順2: `tests/` に L1 テストを先に書き、実装前に失敗することを確認する
-- [ ] 手順3: `types.rs`・`plin.rs`・`lidar.rs` を実装し、S2a の L1 と部品ゴールデン(`s2a_avia`, `s2a_ouster`)を通す
-- [ ] 手順4: `voxel.rs` を実装し、S2b の L1 と部品ゴールデン(`s2b_downsample`)を通す
-- [ ] 手順5: `imu.rs` を実装し、S3a・S3b の L1 と部品ゴールデン(`s3a_imu_init`, `s3b_init_attitude`)を通す
-- [ ] 手順6: `bin/preprocess_trace_replay.rs` で開発用 2 本の B 完全トレース(S2a〜S3b)を検証する
-- [ ] 手順7: debug/release バイト一致・`clippy -D warnings`・`fmt --check`・`unsafe` 件数確認を行う
-- [ ] 手順8: 別セッションで差分レビューを行い、完了のゲートを開いて `docs/README.md` を更新する
+- [x] 手順1: ワークスペースへ `rust/pointlio-preprocess` を追加し、`golden.rs`・`bin/preprocess_golden.rs`・`rust/run_preprocess_golden.sh` の骨組みと仮実装(NaN / 0)で Red を確認する(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順2: `tests/` に L1 テストを先に書き、実装前に失敗することを確認する(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順3: `types.rs`・`plin.rs`・`lidar.rs` を実装し、S2a の L1 と部品ゴールデン(`s2a_avia`, `s2a_ouster`)を通す(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順4: `voxel.rs` を実装し、S2b の L1 と部品ゴールデン(`s2b_downsample`)を通す(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順5: `imu.rs` を実装し、S3a・S3b の L1 と部品ゴールデン(`s3a_imu_init`, `s3b_init_attitude`)を通す(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順6: `bin/preprocess_trace_replay.rs` で開発用 2 本の B 完全トレース(S2a〜S3b)を検証する(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順7: debug/release バイト一致・`clippy -D warnings`・`fmt --check`・`unsafe` 件数確認を行う(`4b77f1e`、[実施記録](../records/preprocess.md))
+- [x] 手順8: 別セッションで差分レビューを行い、完了のゲートを開いて `docs/README.md` を更新する(完了ゲート下書き [2026-12-28-preprocess-complete.md](../../docs/gates/2026-12-28-preprocess-complete.md) は人の判定待ち)
 
 ## 7. コミット前テスト実行
 
@@ -99,7 +99,7 @@ rust/pointlio-preprocess/
 | --- | --- | --- | --- |
 | 単体テスト(L1) | リポジトリ直下(Docker) | `rust/run.sh test --release --locked --offline` | `point-lio-rust` |
 | 部品ゴールデン照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_preprocess_golden.sh <リポジトリ外の新しい出力ディレクトリ>` | 承認済み `golden/preprocess/SHA256SUMS` 一致 |
-| 実トレース S2a〜S3b 照合 | リポジトリ直下(Docker + ホスト `python3`) | 実装時に確定 | 開発用 2 本 PLIN・B 完全トレース |
+| 実トレース S2a〜S3b 照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_preprocess_trace_replay.sh <avia-quick-shack\|ouster-nc-quad-easy> <Bトレース出力先> <リポジトリ外の新しい出力ディレクトリ>` | 開発用 2 本 PLIN・B 完全トレース(`mode=0, writer=0`) |
 | clippy / fmt | リポジトリ直下(Docker) | `rust/run.sh clippy --release --locked --offline --all-targets -- -D warnings` / `rust/run.sh fmt --all -- --check` | `point-lio-rust` |
 
 完了時に実行結果と未検証の範囲を追記する。
@@ -114,15 +114,22 @@ rust/pointlio-preprocess/
 
 ## 実装で決めたこと
 
-(実装開始後に手順ごとに記録する)
+- `s2b` の `sort_by_time_and_remap` は、`-0.0` と `+0.0` の同値安定性を保ちつつ `NaN` 混在時のパニックを防ぐため、`-0.0` を `+0.0` に正規化して `total_cmp` を使う。
+- `s2b` の `stable_voxel_grid` は、非正・非有限の `leaf_size` や `(max - min) * inv` が非有限・オーバーフローになる入力をパニックさせずパススルー分岐へ入れる(`saturating_add(1)` を使用)。
+- `preprocess_trace_replay` は `PLTRACE\0` v6 の `mode=0`・`writer=0`・全ステージ/種別・終端(`reason=0`, 末尾余剰 0)・IN/OUT 厳密ペア・S3b 非有限フラグ `0` を検証し、`seek_relative` で高速ストリーミングする。
+- S3b の `dot`/`norm`/`mul_vec3` は `pointlio-math` を変更せず `imu.rs` 内の非公開補助関数で Eigen 3.3.7 V0 の和の順に合わせた。
 
 ## 次の手順への引き継ぎ
 
-(未完了の引き継ぎ事項を記録する)
+- 完了ゲート [2026-12-28-preprocess-complete.md](../../docs/gates/2026-12-28-preprocess-complete.md) の人の判定後に、本プランの `状態:` を `完了` に更新し、次の範囲 `iVox` の着手準備へ進む。
+- イベントループ統合時は `ImuProcess::new()` / `reset()`(`mean_acc = [0, 0, 0]`, `imu_need_init = true`, `after_imu_init = false`)をそのまま利用する。
 
 ## 完了時に記録するもの
 
-- `unsafe` の箇所数と行数(予定: 0 件・0 行)
-- 部品ゴールデン 5 件と開発用 2 本トレース(S2a〜S3b)の照合結果
-- イメージ ID(`point-lio-rust` と土台)、`rustc -vV`、CPU、`Cargo.lock` のコミット
-- 未検証の範囲(範囲外センサ/モード、他 CPU など)
+実施記録の詳細は [records/preprocess.md](../records/preprocess.md) を参照。
+
+- `unsafe` の箇所数と行数: **0 件・0 行**(`#![deny(unsafe_code)]`)
+- 部品ゴールデン 5 件: 全件 `0 differ`(`s2a_avia 0/32`, `s2a_ouster 0/33`, `s2b_downsample 0/32`, `s3a_imu_init 0/32`, `s3b_init_attitude 0/42`)
+- 開発用 2 本実トレース(S2a〜S3b): `avia` (`s1a_imu=9953, s2a=491, s2b=490, s3a=3, s3b=1`)・`ouster` (`s1a_imu=19902, s2a=1991, s2b=1991, s3a=5, s3b=1`) ともに完全一致・照合器 `0 differ`
+- 再現環境: `point-lio-rust`(`sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5`)、土台 `point-lio-noetic:pinned`(`sha256:4ffccd043d071a088d7b09e80eb78cbef3b61d777e2b4f146768bac3def2dead`)、`rustc 1.99.0 (b940084d7 2026-09-28)`、`AMD Ryzen 9 9900X 12-Core Processor`、`Cargo.lock` コミット `4b77f1e`
+- 未検証の範囲: 範囲外のセンサ/モード(`VELO16`, `HESAIxt32`, `cut_frame`, `con_frame`, `space_down_sample: false`, `imu_en: false`, `extrinsic_est_en: true`, big-endian `PointCloud2`)、B 変種 V1〜V4 との差、他 CPU、イベントループ結合後の全体挙動
