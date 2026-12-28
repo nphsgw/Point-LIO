@@ -28,7 +28,7 @@ uint32_t trace_lidar_seq=0,trace_added_imu=0,trace_first_imu_seq=0;
 
 void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg) 
 {
-    // mtx_buffer.lock();
+    std::lock_guard<std::mutex> lock(mtx_buffer);
     scan_count ++;
     double preprocess_start_time = omp_get_wtime();
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
@@ -39,7 +39,6 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
         }
         // lidar_buffer.shrink_to_fit();
 
-        // mtx_buffer.unlock();
         // sig_buffer.notify_all();
         return;
     }
@@ -115,13 +114,12 @@ void standard_pcl_cbk(const sensor_msgs::PointCloud2::ConstPtr &msg)
     }
     }
     s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
-    // mtx_buffer.unlock();
     // sig_buffer.notify_all();
 }
 
 void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg) 
 {
-    // mtx_buffer.lock();
+    std::lock_guard<std::mutex> lock(mtx_buffer);
     double preprocess_start_time = omp_get_wtime();
     scan_count ++;
     if (msg->header.stamp.toSec() < last_timestamp_lidar)
@@ -131,7 +129,6 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
             g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),1,1) : trace::Bytes{},g_trace->full());
         }
 
-        // mtx_buffer.unlock();
         // sig_buffer.notify_all();
         return;
         // lidar_buffer.shrink_to_fit();
@@ -208,13 +205,12 @@ void livox_pcl_cbk(const livox_ros_driver::CustomMsg::ConstPtr &msg)
     }
     }
     s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
-    // mtx_buffer.unlock();
     // sig_buffer.notify_all();
 }
 
 void imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in) 
 {
-    // mtx_buffer.lock();
+    std::lock_guard<std::mutex> lock(mtx_buffer);
 
     // publish_count ++;
     sensor_msgs::Imu::Ptr msg(new sensor_msgs::Imu(*msg_in));
@@ -232,19 +228,18 @@ void imu_cbk(const sensor_msgs::Imu::ConstPtr &msg_in)
         // cout << "check time:" << timestamp << ";" << last_timestamp_imu << endl;
         // printf("time_diff%f, %f, %f\n", last_timestamp_imu - timestamp, last_timestamp_imu, timestamp);
         
-        // mtx_buffer.unlock();
         // sig_buffer.notify_all();
         return;
     }
     imu_deque.emplace_back(msg);
     if (g_trace) g_trace->record(1,3,trace::NONE,trace::NONE,g_trace->full() ? trace::payload_s1a(trace::rec_from_seq(msg->header.seq),0,0,msg.get()) : trace::Bytes{},g_trace->full());
     last_timestamp_imu = timestamp;
-    // mtx_buffer.unlock();
     // sig_buffer.notify_all();
 }
 
 bool sync_packages(MeasureGroup &meas)
 {
+    std::lock_guard<std::mutex> lock(mtx_buffer);
     {
     if (!imu_en)
     {

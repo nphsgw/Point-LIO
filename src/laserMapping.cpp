@@ -387,6 +387,22 @@ const Eigen::Matrix<double, 30, 30> &get_P_init_output()
     return P_init_output;
 }
 
+static bool imu_deque_is_empty()
+{
+    std::lock_guard<std::mutex> lock(mtx_buffer);
+    return imu_deque.empty();
+}
+
+static bool imu_deque_pop_and_advance()
+{
+    std::lock_guard<std::mutex> lock(mtx_buffer);
+    imu_deque.pop_front();
+    if (imu_deque.empty()) return false;
+    imu_last = imu_next;
+    imu_next = *(imu_deque.front());
+    return true;
+}
+
 void first_frame_init()
 {
                 first_lidar_time = Measures.lidar_beg_time;
@@ -406,6 +422,7 @@ void first_frame_init()
                     // kf_output.x_.acc *= -1; 
 
                     {
+                        std::lock_guard<std::mutex> lock(mtx_buffer);
                         while (Measures.lidar_beg_time > imu_next.header.stamp.toSec()) // if it is needed for the new map?
                         {
                             imu_deque.pop_front();
@@ -453,8 +470,11 @@ void record_synced_frame(bool first)
         if (s.added) s.added_first = trace::rec_from_seq(trace_first_imu_seq);
         s.last = trace::rec_from_seq(imu_last.header.seq);
         s.next = trace::rec_from_seq(imu_next.header.seq);
-        s.front = imu_deque.empty() ? trace::NONE : trace::rec_from_seq(imu_deque.front()->header.seq);
-        s.count = imu_deque.size();
+        {
+            std::lock_guard<std::mutex> lock(mtx_buffer);
+            s.front = imu_deque.empty() ? trace::NONE : trace::rec_from_seq(imu_deque.front()->header.seq);
+            s.count = imu_deque.size();
+        }
         payload = trace::payload_s1b(s);
     }
     g_trace->record(2,3,frame,trace::NONE,payload,g_trace->full());
@@ -531,6 +551,7 @@ void init_map_frame(MappingOutput &out,std::vector<std::pair<Eigen::Vector3i,uin
 // Queue snapshots belong to S0 and S4g, including the conditional S0 send.
 static void trace_queue(trace::Bytes& b) {
     b.u32(trace::rec_from_seq(imu_last.header.seq));b.u32(trace::rec_from_seq(imu_next.header.seq));
+    std::lock_guard<std::mutex> lock(mtx_buffer);
     b.u32(imu_deque.empty()?trace::NONE:trace::rec_from_seq(imu_deque.front()->header.seq));
     b.u32(imu_deque.size());
 }
@@ -549,12 +570,15 @@ void group_begin(bool &imu_upda_cov)
                     {
                         if(imu_en)
                         {
-                            while (time_current > imu_next.header.stamp.toSec())
                             {
-                                imu_deque.pop_front();
-                                if (imu_deque.empty()) break;
-                                imu_last = imu_next;
-                                imu_next = *(imu_deque.front());
+                                std::lock_guard<std::mutex> lock(mtx_buffer);
+                                while (time_current > imu_next.header.stamp.toSec())
+                                {
+                                    imu_deque.pop_front();
+                                    if (imu_deque.empty()) break;
+                                    imu_last = imu_next;
+                                    imu_next = *(imu_deque.front());
+                                }
                             }
                             angvel_avr<<imu_last.angular_velocity.x, imu_last.angular_velocity.y, imu_last.angular_velocity.z;
                             acc_avr   <<imu_last.linear_acceleration.x, imu_last.linear_acceleration.y, imu_last.linear_acceleration.z;
@@ -568,6 +592,8 @@ void group_begin(bool &imu_upda_cov)
 
 void advance_imu_queue()
 {
+                        std::lock_guard<std::mutex> lock(mtx_buffer);
+                        if (imu_deque.empty()) return;
                         bool last_imu = imu_next.header.stamp.toSec() == imu_deque.front()->header.stamp.toSec();
                         while (imu_next.header.stamp.toSec() < time_predict_last_const && !imu_deque.empty())
                         {
@@ -889,7 +915,7 @@ void process_measures(MappingOutput &out)
                         g_trace->record(8,1,g_trace->last_frame(),k,b,g_trace->full());
                     }
                     group_begin(imu_upda_cov);
-                    if(imu_en && !imu_deque.empty())
+                    if(imu_en && !imu_deque_is_empty())
                     {
                         advance_imu_queue();
                         if(g_trace) trace_group_out();
@@ -922,10 +948,7 @@ void process_measures(MappingOutput &out)
                                     solve_time += omp_get_wtime() - solve_imu_start;
                                 }
                             }
-                            imu_deque.pop_front();
-                            if (imu_deque.empty()) break;
-                            imu_last = imu_next;
-                            imu_next = *(imu_deque.front());
+                            if (!imu_deque_pop_and_advance()) break;
                             imu_comes = time_current > imu_next.header.stamp.toSec();
                         }
                     }
@@ -981,10 +1004,18 @@ void process_measures(MappingOutput &out)
                 }
                 else
                 {
-                    if (!imu_deque.empty())
-                    { 
-                        imu_last = imu_next;
-                        imu_next = *(imu_deque.front());
+                    bool has_imu = false;
+                    {
+                        std::lock_guard<std::mutex> lock(mtx_buffer);
+                        if (!imu_deque.empty())
+                        {
+                            imu_last = imu_next;
+                            imu_next = *(imu_deque.front());
+                            has_imu = true;
+                        }
+                    }
+                    if (has_imu)
+                    {
 
                     while (imu_next.header.stamp.toSec() > time_current && ((imu_next.header.stamp.toSec() < Measures.lidar_beg_time + lidar_time_inte )))
                     { // >= ?
@@ -992,6 +1023,7 @@ void process_measures(MappingOutput &out)
                         {
                             {
                                 {
+                                    std::lock_guard<std::mutex> lock(mtx_buffer);
                                     while (imu_next.header.stamp.toSec() < Measures.lidar_beg_time + lidar_time_inte)
                                     {
                                         // meas.imu.emplace_back(imu_deque.front()); should add to initialization
@@ -1034,17 +1066,11 @@ void process_measures(MappingOutput &out)
                         acc_avr   <<imu_next.linear_acceleration.x, imu_next.linear_acceleration.y, imu_next.linear_acceleration.z; 
                         // acc_avr_norm = acc_avr * G_m_s2 / acc_norm;
                         kf_output.update_iterated_dyn_share_IMU();
-                        imu_deque.pop_front();
-                        if (imu_deque.empty()) break;
-                        imu_last = imu_next;
-                        imu_next = *(imu_deque.front());
+                        if (!imu_deque_pop_and_advance()) break;
                     }
                     else
                     {
-                        imu_deque.pop_front();
-                        if (imu_deque.empty()) break;
-                        imu_last = imu_next;
-                        imu_next = *(imu_deque.front());
+                        if (!imu_deque_pop_and_advance()) break;
                     }
                     }
                     }
@@ -1064,12 +1090,15 @@ void process_measures(MappingOutput &out)
                     time_current = point_body.curvature / 1000.0 + pcl_beg_time;
                     if (is_first_frame)
                     {
-                        while (time_current > imu_next.header.stamp.toSec()) 
                         {
-                            imu_deque.pop_front();
-                            if (imu_deque.empty()) break;
-                            imu_last = imu_next;
-                            imu_next = *(imu_deque.front());
+                            std::lock_guard<std::mutex> lock(mtx_buffer);
+                            while (time_current > imu_next.header.stamp.toSec()) 
+                            {
+                                imu_deque.pop_front();
+                                if (imu_deque.empty()) break;
+                                imu_last = imu_next;
+                                imu_next = *(imu_deque.front());
+                            }
                         }
                         imu_prop_cov = true;
 
@@ -1085,7 +1114,10 @@ void process_measures(MappingOutput &out)
                     
                     while (time_current > imu_next.header.stamp.toSec()) // && !imu_deque.empty())
                     {
-                        imu_deque.pop_front();
+                        {
+                            std::lock_guard<std::mutex> lock(mtx_buffer);
+                            imu_deque.pop_front();
+                        }
                         
                         input_in.gyro<<imu_last.angular_velocity.x, imu_last.angular_velocity.y, imu_last.angular_velocity.z;
                         input_in.acc <<imu_last.linear_acceleration.x, imu_last.linear_acceleration.y, imu_last.linear_acceleration.z; 
@@ -1102,9 +1134,12 @@ void process_measures(MappingOutput &out)
                         t_last = imu_last.header.stamp.toSec();
                         imu_prop_cov = true;
 
-                        if (imu_deque.empty()) break;
-                        imu_last = imu_next;
-                        imu_next = *(imu_deque.front());
+                        {
+                            std::lock_guard<std::mutex> lock(mtx_buffer);
+                            if (imu_deque.empty()) break;
+                            imu_last = imu_next;
+                            imu_next = *(imu_deque.front());
+                        }
                         // imu_upda_cov = true;
                     }     
                     if (flg_reset)
@@ -1172,16 +1207,25 @@ void process_measures(MappingOutput &out)
                 }
                 else
                 {
-                    if (!imu_deque.empty())
-                    { 
-                    imu_last = imu_next;
-                    imu_next = *(imu_deque.front());
+                    bool has_imu = false;
+                    {
+                        std::lock_guard<std::mutex> lock(mtx_buffer);
+                        if (!imu_deque.empty())
+                        {
+                            imu_last = imu_next;
+                            imu_next = *(imu_deque.front());
+                            has_imu = true;
+                        }
+                    }
+                    if (has_imu)
+                    {
                     while (imu_next.header.stamp.toSec() > time_current && ((imu_next.header.stamp.toSec() < Measures.lidar_beg_time + lidar_time_inte)))
                     { // >= ?
                         if (is_first_frame)
                         {
                             {
                                 {
+                                    std::lock_guard<std::mutex> lock(mtx_buffer);
                                     while (imu_next.header.stamp.toSec() < Measures.lidar_beg_time + lidar_time_inte)
                                     {
                                         imu_deque.pop_front();
@@ -1223,17 +1267,11 @@ void process_measures(MappingOutput &out)
                         input_in.gyro<<imu_next.angular_velocity.x, imu_next.angular_velocity.y, imu_next.angular_velocity.z;
                         input_in.acc<<imu_next.linear_acceleration.x, imu_next.linear_acceleration.y, imu_next.linear_acceleration.z; 
                         input_in.acc = input_in.acc * G_m_s2 / acc_norm;
-                        imu_deque.pop_front();
-                        if (imu_deque.empty()) break;
-                        imu_last = imu_next;
-                        imu_next = *(imu_deque.front());
+                        if (!imu_deque_pop_and_advance()) break;
                         }
                         else
                         {
-                            imu_deque.pop_front();
-                            if (imu_deque.empty()) break;
-                            imu_last = imu_next;
-                            imu_next = *(imu_deque.front());
+                            if (!imu_deque_pop_and_advance()) break;
                         }
                     }
                     }
