@@ -1,11 +1,11 @@
 # プラン: iVox(IVox・pointBodyToWorld・S3c・S8)
 
-状態: 承認済み(2026-12-29、着手ゲート [2026-12-29-ivox-start.md](../../docs/gates/2026-12-29-ivox-start.md) 通過)
-元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[iVox の定義](../../docs/ivox-definition.md)、[iVox の基準](../../docs/ivox-tolerance-proposal.md)、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[台帳](../../docs/bug-ledger.md) BL-010・BL-012・BL-018・BL-021・BL-026・BL-028
+状態: 完了(2026-12-29、[完了ゲート](../../docs/gates/2026-12-29-ivox-complete.md) 通過)
+元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[iVox の定義](../../docs/ivox-definition.md)、[事前登録](../../docs/metrics-preregistration.md) 付録の iVox 基準([導出と履歴](../../docs/ivox-tolerance-proposal.md))、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[台帳](../../docs/bug-ledger.md) BL-010・BL-012・BL-018・BL-021・BL-026・BL-028
 
 ## 1. 概要
 
-iVox 地図本体(`IVox<3, DEFAULT>`)、座標変換(`pointBodyToWorld`)、初期地図構築(S3c `init_map_frame`)、増分地図更新(S8 `MapIncremental`)を Rust クレート `rust/pointlio-ivox` へ移し、部品ゴールデン出力(`golden/ivox/`、承認後に正式書き出し)および開発用 2 本の B 完全トレース(S3c・S7 近傍・S8)の双方で事前登録の基準内に一致させる。
+iVox 地図本体(`IVox<3, DEFAULT>`)、座標変換(`pointBodyToWorld`)、初期地図構築(S3c `init_map_frame`)、増分地図更新(S8 `MapIncremental`)を Rust クレート `rust/pointlio-ivox` へ移し、部品ゴールデン出力(`golden/ivox/`、`e62e05e` で正式書き出し済み)および開発用 2 本の B 完全トレース(S3c・S7 近傍・S8)の双方で事前登録の基準内に一致させる。
 
 完了すると、計画書 §6 の移す順で 3 番目の範囲が完了し、次の推定器・イベントループがそのまま使える疎ボクセル地図・近傍探索・地図更新の型と処理が揃う。
 
@@ -44,7 +44,7 @@ rust/pointlio-ivox/
 | C++ の対象 | Rust の対象 | 差異・注意 |
 | --- | --- | --- |
 | `IVox::IVox(Options)` / `Pos2Grid`(`include/ivox/ivox3d.h` 65〜68・316〜319 行) | `ivox::Ivox::new`, `pos2grid` | `inv_resolution = (1.0_f64 / (resolution as f64)) as f32`。`pos2grid` は `(pt * inv_resolution).floor() as i32` |
-| `IVox::AddPoints`(`include/ivox/ivox3d.h` 289〜314 行) | `ivox::Ivox::add_points` | セル構造はインデックス管理の双方向リスト + `HashMap<[i32; 3], usize>`(`unsafe` 0 行で O(1) splice・退避を実現)。退避条件は `len >= capacity`(最大保持 `capacity - 1`、`capacity <= 1` は即時退避)。既存セル再アクセス時は先頭へ移動。トレース時は `count > u32::MAX as u64 - next_pid as u64` で `RangeError` 停止(`src/trace.h` 155 行・`src/trace.cpp` 185〜188 行) |
+| `IVox::AddPoints`(`include/ivox/ivox3d.h` 289〜314 行) | `ivox::Ivox::add_points` | セル構造はインデックス管理の双方向リスト + `HashMap<[i32; 3], usize>`(`unsafe` 0 行で O(1) splice・退避を実現)。退避条件は `len >= capacity`(`capacity >= 1` のとき最大保持 `capacity - 1`。`capacity <= 1` は即時退避)。既存セル再アクセス時は先頭へ移動。トレース時は `count > u32::MAX as u64 - next_pid as u64` で `RangeError` 停止(`src/trace.h` 155 行・`src/trace.cpp` 185〜188 行) |
 | `IVox::GetClosestPoint`・`KNNPointByCondition`・`distance2`(`include/ivox/ivox3d.h` 151〜239 行、`include/ivox/ivox3d_node.hpp` 12〜16・111〜127・150〜217 行) | `ivox::Ivox::get_closest_point` | `distance2` は `f32` 差の**右結合** 2 乗和(`dx*dx + (dy*dy + dz*dz)`)を `f64` 昇格。`dist < max_range * max_range`(厳密 `<`)で候補追加、範囲外は `outside_min` 更新。`(dist, pid)` 辞書順で上位 `K` 点＋次候補 `next`(BL-012)。候補 0 件時は空出力・`false`(BL-010) |
 | `trace::hash_map`(`src/trace.h` 98〜108 行) | `hash::hash_map` | LRU 先頭→末尾の順に `CELL(key[0..3]: i32, count: u32)` + `pids: u32[]` をリトルエンディアンで `xxHash64`(seed = 0) |
 | `pointBodyToWorld`(`src/Estimator.cpp` 410〜442 行) | `transform::point_body_to_world` | `extrinsic_est_en: false`・`use_imu_as_input: false`。`rust/pointlio-math/src/linalg.rs` の `mul_vec3` は `pub(crate)` のため、`rust/pointlio-math/` 非変更方針に従い `pointlio-ivox::transform` 側に同式(Eigen 3.3.7 V0 積和順: `f64`、行 0・1 左結合・行 2 右結合)を実装し `f32` へ丸め、`intensity` コピー(BL-021: `curvature`/法線は持たない) |
@@ -68,7 +68,7 @@ rust/pointlio-ivox/
 ## 4. テスト影響範囲
 
 - 既存の C++ ソース(`src/`・`include/`)、`golden/math/`、`golden/preprocess/`、`rust/pointlio-math/`、`rust/pointlio-preprocess/` は変更しない。
-- 追加・更新先: `rust/pointlio-ivox/`、`rust/Cargo.toml`(ワークスペースメンバー追加)、`rust/Cargo.lock`、`rust/run_ivox_golden.sh`、`rust/run_ivox_trace_replay.sh`、`agents/records/ivox.md`(実施記録)、`agents/commands.md`(iVox Rust 検証コマンド追記)。
+- 追加・更新先は `rust/pointlio-ivox/`、`rust/Cargo.toml`、`rust/Cargo.lock`、`rust/run_ivox_golden.sh`、`rust/run_ivox_trace_replay.sh`、`agents/records/ivox.md`、`agents/commands.md`、`docs/README.md`、`docs/gates/2026-12-29-ivox-complete.md`。
 
 ## 5. 新規テストケース
 
@@ -76,7 +76,7 @@ rust/pointlio-ivox/
 
 | 台帳 ID／要件 | 前提・入力 | 操作 | 期待結果と許容誤差 | 出典 | 種別 |
 | --- | --- | --- | --- | --- | --- |
-| L2 部品ゴールデン(5 部品) | 承認後の `golden/ivox/`(`SHA256SUMS` 一致) | `ivox_golden` 実行 → `compare_ivox_golden.py` | 終了 0。全 5 部品が完全一致／ビット一致(`0 differ`) | B のゴールデン出力 | 結合 |
+| L2 部品ゴールデン(5 部品) | 承認済み `golden/ivox/`(`SHA256SUMS` 一致) | `ivox_golden` 実行 → `compare_ivox_golden.py` | 終了 0。全 5 部品が完全一致／ビット一致(`0 differ`) | B のゴールデン出力 | 結合 |
 | Red の確認(部品ゴールデン) | 同上 | 仮実装(NaN / 0 返し)で同コマンド | NaN で終了 2、0 で終了 1 かつ全 5 部品が `FAIL` | 照合器の契約 | 結合 |
 | L2 実トレース(S3c・S7 近傍・S8) | 開発用 2 本(`avia-quick-shack` / `ouster-nc-quad-easy`)の B 完全トレース | `ivox_trace_replay` で S3c・S7 近傍・S8 を再実行 | 全フレーム・全 S7 点で S3c(`world`, `created`, `first_pid`, `inserted`, `evicted`, `hash_map`)、S7(`pids`, `distances`, `has_next`, `next_distance`, `has_outside`, `outside_distance`)、S8(`inserted`, `first_pid`, `evicted`, `hash_map`)が完全一致／ビット一致(不一致 0 件) | B 完全トレース | 結合 |
 | Red の確認(段階別リプレイ) | 同上 | `POINTLIO_IVOX_REPLAY_STUB=s3c\|s7\|s8` | 終了 1 かつ指定した該当段階のみ不一致になること | リプレイ照合契約 | 結合 |
@@ -89,23 +89,25 @@ rust/pointlio-ivox/
 
 ## 6. 実装順
 
-- [ ] 手順1: ワークスペースへ `rust/pointlio-ivox` を追加し、`point-lio-rust` でリポジトリ書き込み可マウントの `cargo generate-lockfile --offline` により `rust/Cargo.lock` をオフライン更新する。`golden.rs`・`bin/ivox_golden.rs`・`rust/run_ivox_golden.sh`(`POINTLIO_IVOX_COMPONENT`・`POINTLIO_IVOX_PROFILE=debug|release` 対応)の骨組みと仮実装(NaN / 0)で Red を確認し、`agents/records/ivox.md` に記録する
-- [ ] 手順2: `tests/ivox_l1.rs` に L1 テストを先に書き、実装前に失敗することを確認して `agents/records/ivox.md` に記録する
-- [ ] 手順3: `types.rs`・`hash.rs`・`ivox.rs` を実装し、`POINTLIO_IVOX_COMPONENT=ivox_add_lru` / `ivox_knn` の部分照合と L1 を通して `agents/records/ivox.md` に記録する
-- [ ] 手順4: `transform.rs`・`map_ops.rs` を実装し、全 5 部品の L1 と部品ゴールデンを通して `agents/records/ivox.md` に記録する
-- [ ] 手順5: `bin/ivox_trace_replay.rs` と `rust/run_ivox_trace_replay.sh`(再現性メタデータ `source-diff.patch`・`source-SHA256SUMS`・`python-version.txt`・`stub.txt`・`omp-num-threads.txt` を含む)を実装し、開発用 2 本の B 完全トレース(S3c・S7 近傍・S8)および段階別リプレイ Red を検証して `agents/records/ivox.md` に記録する
-- [ ] 手順6: debug/release バイト一致・`clippy -D warnings`・`fmt --check`・`unsafe` 件数確認を行い `agents/records/ivox.md` に記録する
-- [ ] 手順7: 別セッションで差分レビュー(R3)と文書監査(`doc-auditor` 3 並列)を行い、`agents/records/ivox.md` の `docs/README.md` 3 節登録と `agents/commands.md` 追記を済ませたうえで完了ゲート下書きを提出し、人の判定後に確定コミット(ゲート・プラン状態行・`docs/README.md` 1〜2 節・4 節・最終更新を同時更新)を行う
+- [x] 手順1: ワークスペースへ `rust/pointlio-ivox` を追加し、`point-lio-rust` の `--network none --user "$(id -u):$(id -g)"` とリポジトリ直下の `/ws/src/point_lio:rw` マウントで `cargo generate-lockfile --offline` を実行する。`golden.rs`・`bin/ivox_golden.rs`・`rust/run_ivox_golden.sh`(`POINTLIO_IVOX_COMPONENT`・`POINTLIO_IVOX_PROFILE=debug|release` 対応)の骨組みと仮実装(NaN / 0)で Red を確認する([実施記録](../records/ivox.md#手順-1-クレート骨組みcargolock部品ゴールデン-red))
+- [x] 手順2: `tests/ivox_l1.rs` に L1 テストを先に書き、実装前に失敗することを確認して `agents/records/ivox.md` に記録する([records/ivox.md](../records/ivox.md))
+- [x] 手順3: `types.rs`・`hash.rs`・`ivox.rs` を実装し、`POINTLIO_IVOX_COMPONENT=ivox_add_lru` / `ivox_knn` の部分照合と L1 を通して `agents/records/ivox.md` に記録する([records/ivox.md](../records/ivox.md))
+- [x] 手順4: `transform.rs`・`map_ops.rs` を実装し、全 5 部品の L1 と部品ゴールデンを通して `agents/records/ivox.md` に記録する([records/ivox.md](../records/ivox.md))
+- [x] 手順5: `bin/ivox_trace_replay.rs` と `rust/run_ivox_trace_replay.sh`(再現性メタデータ `source-diff.patch`・`source-SHA256SUMS`・`python-version.txt`・`stub.txt`・`omp-num-threads.txt` とリプレイ終了コード `replay-exit.txt` を出力)を実装し、開発用 2 本の B 完全トレース(S3c・S7 近傍・S8)および段階別リプレイ Red を検証する([実施記録](../records/ivox.md))
+- [x] 手順6: debug/release バイト一致・`clippy -D warnings`・`fmt --check`・`unsafe` 件数確認を行い `agents/records/ivox.md` に記録する([records/ivox.md](../records/ivox.md))
+- [x] 手順7: R3 差分レビュー、文書監査、実施記録の索引登録、主要コマンドの追記、ゲート下書きを判定前に完了した。人の判定後に監査の対応と確定作業を行った([完了ゲート](../../docs/gates/2026-12-29-ivox-complete.md)、[更新手順](../../docs/README.md#ゲートの手順) 6)。
+
+実行時に未追跡の Rust ソースは `source-SHA256SUMS` にハッシュを記録する。`source-diff.patch` は作業ツリーとインデックスの差分を記録する。ソースを確定コミットから再現するには、そのコミットで照合を再実行する。
 
 ## 7. コミット前テスト実行
 
 | 検証 | 実行場所 | コマンド | 前提条件 |
 | --- | --- | --- | --- |
 | 単体テスト(L1) | リポジトリ直下(Docker) | `rust/run.sh test --release --locked --offline` | `point-lio-rust` |
-| 部品ゴールデン照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_ivox_golden.sh <リポジトリ外の新しい出力ディレクトリ>`(Red: `POINTLIO_IVOX_STUB=nan\|zero`、部分照合: `POINTLIO_IVOX_COMPONENT=<部品名>`) | `point-lio-rust`、ホスト `python3`、承認済み `golden/ivox/SHA256SUMS` 一致 |
-| 実トレース S3c・S7 近傍・S8 照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_ivox_trace_replay.sh <avia-quick-shack\|ouster-nc-quad-easy> <Bトレース出力先> <リポジトリ外の新しい出力ディレクトリ>`(Red: `POINTLIO_IVOX_REPLAY_STUB=s3c\|s7\|s8`、終了 1・該当段階のみ不一致) | `point-lio-rust`、ホスト `python3`、[commands.md](../commands.md)「トレースの取得(B)」の `full` モードで取った B 完全トレース(`mode=0, writer=0`) |
-| debug / release 一致 | リポジトリ直下(Docker + ホスト) | `POINTLIO_IVOX_PROFILE=debug rust/run_ivox_golden.sh <リポジトリ外のdebug出力>` と通常実行(`<release出力>`)の 5 ファイルを `cmp` 比較(`diff -rq` 0 差) | `point-lio-rust`、ホスト `python3`、`golden/ivox/` |
-| `unsafe` 件数確認 | リポジトリ直下(ホスト) | `grep -rn 'unsafe' rust/pointlio-ivox/`(`#![deny(unsafe_code)]` のみであることを確認) | — |
+| 部品ゴールデン照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_ivox_golden.sh <リポジトリ外の新しい出力ディレクトリ>`。Red は `POINTLIO_IVOX_STUB=nan`(全 5 部品の実行で終了 2)、`zero`(終了 1)。`POINTLIO_IVOX_COMPONENT` の単体指定は[主要コマンド](../commands.md)参照 | `point-lio-rust`、ホスト `python3`、承認済み `golden/ivox/SHA256SUMS` 一致。[5 部品の形式と出所](../../golden/ivox/README.md) |
+| 実トレース S3c・S7 近傍・S8 照合 | リポジトリ直下(Docker + ホスト `python3`) | `rust/run_ivox_trace_replay.sh <avia-quick-shack\|ouster-nc-quad-easy> <Bトレース出力ディレクトリ> <リポジトリ外の新しい出力ディレクトリ>`。Red は `POINTLIO_IVOX_REPLAY_STUB=s3c\|s7\|s8`(終了 1、指定段階のみ不一致) | `point-lio-rust`、ホスト `python3`、`~/data/slamrun-input/<ID>.plin`(SHA256 一致)、[主要コマンド](../commands.md)「トレースの取得(B)」の `full` モードで取った B 完全トレース(`mode=0, writer=0`) |
+| debug / release 一致 | リポジトリ直下(Docker + ホスト) | `POINTLIO_IVOX_PROFILE=debug rust/run_ivox_golden.sh <debug出力>` と通常実行(`<release出力>`)をリポジトリ外の別ディレクトリへ出力し、`ivox_add_lru.bin`・`ivox_knn.bin`・`point_body_to_world.bin`・`s3c_init_map.bin`・`s8_map_incremental.bin` をファイルごとに `cmp` で比較 | `point-lio-rust`、ホスト `python3`、`golden/ivox/SHA256SUMS` 一致 |
+| `unsafe` 件数確認 | リポジトリ直下(ホスト) | `rg -n 'unsafe' rust/pointlio-ivox/` で `unsafe_code = "deny"`・`#![deny(unsafe_code)]`・ドキュメントコメントだけが出ることを確認(実コードの `unsafe` 0 件・0 行) | — |
 | clippy / fmt | リポジトリ直下(Docker) | `rust/run.sh clippy --release --locked --offline --all-targets -- -D warnings` / `rust/run.sh fmt --all -- --check` | `point-lio-rust` |
 
 ## 8. スコープ外
@@ -116,15 +118,18 @@ rust/pointlio-ivox/
 
 ## 実装で決めたこと
 
-(実装開始後に手順ごとに追記する。)
+- `rust/pointlio-ivox/Cargo.toml` に `[lints.rust] unsafe_code = "deny"` を設定し、全ソース・バイナリ・テストで `#![deny(unsafe_code)]` とした(`unsafe` 0 件・0 行)。
+- `ivox::Ivox` は `Vec<CellNode>` + `free_list` + `HashMap<[i32; 3], usize>` によるインデックス管理の双方向リストで O(1) splice・退避を実現し、近傍セルキー計算には `checked_add` を使った。
+- `ivox_golden.rs` の `POINTLIO_IVOX_STUB=nan` では、浮動小数点出力を持たない整数専用部品(`ivox_add_lru`・`s8_map_incremental`)に有効なゼロ形状レコードを出力し、全体実行でも `ivox_knn` の非有限値検査(終了 2、`non-finite f64 value (nan)`)へ到達させた。
+- `ivox_trace_replay.rs` は `BufReader::with_capacity(8 MiB)` と `seek_relative` で対象外段階を高速スキップし、S7 OUT では Rust 側の `got.pids` を `frame_s7_near` に積んで S8 IN の `hash_near` で検証する。`POINTLIO_IVOX_REPLAY_STUB` はバイナリの `--stub s3c|s7|s8` に渡され、比較直前のローカル値だけを摂動して指定段階を不一致(終了 1)にする。
+- 比較の仕様は [iVox の定義](../../docs/ivox-definition.md)、リプレイの比較式は [ivox_trace_replay.rs](../../rust/pointlio-ivox/src/bin/ivox_trace_replay.rs) を参照。
 
 ## 次の手順への引き継ぎ
 
-(着手ゲート通過後に手順 1 から着手する。)
+- 推定器との結合で、S7 の平面フィット・残差・更新分岐と `h_model_output` への接続を確認する。イベントループとの結合で、連続フレームの `init_map` 状態遷移を確認する。
+- 完了ゲートでの更新は [docs/README.md のゲートの手順](../../docs/README.md#ゲートの手順) 6 に従った。
 
-## 完了時に記録するもの
+## 完了時の記録
 
-- `unsafe` の箇所数と行数
-- 部品ゴールデン 5 件・開発用 2 本実トレース(S3c・S7 近傍・S8)の照合結果
-- 再現環境(`point-lio-rust`・`point-lio-noetic:pinned`・`rustc`・CPU・`Cargo.lock`)
-- 未検証の範囲
+- `unsafe` は 0 件・0 行。部品ゴールデン 5 件と開発用 2 本の実トレース(S3c・S7 近傍・S8)は不一致 0 件。再現環境と実行結果は [実施記録](../records/ivox.md) を参照。
+- 残る検証は [完了ゲート §6](../../docs/gates/2026-12-29-ivox-complete.md#6-台帳の滞留と持ち越した未検証事項) を参照。
