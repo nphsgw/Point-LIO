@@ -15,6 +15,7 @@
 #include "point_order.h"
 #include <malloc.h>
 #include <cerrno>
+#include <cassert>
 // #include <cv_bridge/cv_bridge.h>
 // #include "matplotlibcpp.h"
 // #include <ros/console.h>
@@ -740,6 +741,12 @@ private:
 };
 }
 
+void resize_observation_buffers(std::size_t point_count)
+{
+    pbody_list.resize(point_count);
+    crossmat_list.resize(point_count);
+}
+
 void transform_group_points()
 {
                     for (int j = 0; j < time_seq[k]; j++)
@@ -863,8 +870,9 @@ void process_measures(MappingOutput &out)
             t2 = omp_get_wtime();
             
             /*** iterated state estimation ***/
-            crossmat_list.reserve(feats_down_size);
-            pbody_list.reserve(feats_down_size);
+            resize_observation_buffers(feats_down_body->size());
+            assert(pbody_list.size() == feats_down_body->size());
+            assert(crossmat_list.size() == feats_down_body->size());
             // pbody_ext_list.reserve(feats_down_size);
                           
             for (size_t i = 0; i < feats_down_body->size(); i++)

@@ -978,6 +978,19 @@ TEST(PointOrder, DenseFlagWithNonFiniteInputSkipsNonFinite)
     EXPECT_EQ(checked, 9u);
 }
 
+TEST(EstimatorBuffers, StorageMatchesEachFrame)
+{
+    resize_observation_buffers(2);
+    EXPECT_EQ(pbody_list.size(), 2u);
+    EXPECT_EQ(crossmat_list.size(), 2u);
+    resize_observation_buffers(1);
+    EXPECT_EQ(pbody_list.size(), 1u);
+    EXPECT_EQ(crossmat_list.size(), 1u);
+    resize_observation_buffers(0);
+    EXPECT_TRUE(pbody_list.empty());
+    EXPECT_TRUE(crossmat_list.empty());
+}
+
 TEST(TraceS8, ActualInsertionIndicesEvictionsAndPidOverflow)
 {
     const auto saved_map=ivox_;

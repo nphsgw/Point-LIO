@@ -1,5 +1,6 @@
 #pragma once
 // laserMapping.cpp の処理本体を、ROS ノード(laserMapping_node.cpp)と pointlio_offline(offline_main.cpp)で共有する。
+#include <cstddef>
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -48,6 +49,7 @@ void predict_state_to_imu();
 bool predict_cov_to_imu();
 // S4g: 組の時刻まで状態を予測。prop_at_freq_of_imu が偽なら共分散も予測(正準設定では通らない)
 void predict_state_to_group();
+void resize_observation_buffers(std::size_t point_count);
 // S7: 更新後の組の点を変換
 void transform_group_points();
 // S8: optional insertion identities and eviction observations; algorithm unchanged.
