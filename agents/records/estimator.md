@@ -51,3 +51,48 @@ BL-014 の初回 R3 で本番経路の回帰を検出できない指摘を受け
 ## レビュー・監査
 
 B の境界修正の結果は上記を参照。着手ゲートの独立レビュー、受け入れた監査指摘と対応は[ゲート §7](../../docs/gates/2026-12-29-estimator-start.md#7-レビュー)。独立な R2 の実行ログ照合と単体テストの再実行、R3 の固定差分・報告、文書監査 3 件の原文を `review-audit/` に保存した。
+
+## 手順 2: 予測・初期共分散・BL-016 の Rust 接続(2026-12-30)
+
+- ブランチ・基点: `feat/pointlio-estimator`（`dev` の `556a8a3` から作成、人の承認後にコミットして dev へ統合）
+- 証拠の保存先: `~/data/slamrun-runs/estimator-step2-2026-12-30/`
+- 固定 Rust イメージ: `point-lio-rust`（`sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5`）。実行条件は `--network none`、`--locked --offline`、コンテナ内 `-e OMP_NUM_THREADS=1`（現行 `rust/run.sh` は `OMP_NUM_THREADS` を引き渡さないため、`docker run` に直接指定した）。ホストの Cargo は未使用。
+- クレート構成の決定（[プラン §3](../plans/estimator.md#3-詳細設計)）: `rust/pointlio-estimator/` を新規ワークスペースメンバーとし、`pointlio-math` へのパス依存のみを持つ（外部依存クレートなし）。手順 3・4 の S6/S7 用行列演算（6×6・可変・30×30 逆行列、5×3 列ピボット QR）は完了済みの `pointlio-math` を再開放せず `pointlio-estimator` 内に置く。
+- `rust/Cargo.lock`: 固定 Docker 内の `cargo generate-lockfile --offline` で更新。SHA256 は `73c94d8c8a7fa60cb4429ea1154709ce359063e56ae705dae63670b96cc74a41`。
+- `unsafe`: **0 件・0 行**（`rust/pointlio-estimator/Cargo.toml` に `[lints.rust] unsafe_code = "deny"`、`src/lib.rs`・`tests/estimator_l1.rs` に `#![deny(unsafe_code)]`）。
+- 入力・ゴールデン照合: 開発用 PLIN 2 本・bag 2 本は[評価データ](../../docs/evaluation-data.md)の正準 SHA256 と一致。`golden/math/SHA256SUMS` と `golden/estimator/SHA256SUMS` も一致。最終評価データは未閲覧・封印維持。
+
+### 実装内容と検証結果
+
+`rust/pointlio-estimator/src/predict.rs` に `ProcessNoiseParams`（正準値 `20, 1000, 500, 0.0001, 0.0001`）・`process_noise_cov_output`（添字 12・15・18・24・27 の 3×3 対角ブロック、0..12 と 21..24 は 0）・`initial_cov_output` / `reset_cov_output`（対角 0..21=`0.01`・21..24=`0.0001`・24..30=`0.001`）・S4i `predict_state_to_imu`・S4g `predict_state_to_group`（`pointlio_math::esekf::predict(..., true, false)` で状態のみ更新）・S5 `predict_cov_to_imu`（`dt_cov > 0.0` のときのみ `predict(..., false, true)` で共分散のみ更新し `true`、非正・`NaN` は無変更で `false`）・`OutputFilter`（フレーム制御やキュー状態を非所有）を実装した。`src/buffers.rs` に `MAX_OBSERVATION_POINTS = 100_000`・`check_observation_point_count`・`ObservationBuffers` を実装し、100,000 点は受理、100,001 点は `point_selected_surf` へのアクセスや配列変更の前に `ObservationCapacityError` で停止させた。
+
+| 検証 | 終了コード | 結果 | 証拠ディレクトリ |
+| --- | ---: | --- | --- |
+| 初回 Red（スタブ実装 + B 出典テスト 9 件） | 101 | `0 passed; 9 failed` | `red-l1-assertions/` |
+| 初回 Green（ワークスペース全テスト・clippy・fmt・数学ゴールデン・J3/J4 契約） | 各 0 | テスト 61/61、clippy 0 警告、fmt 差分 0、数学ゴールデン 13/13 部品 `0 differ`、J3/J4 契約 8/8 | `green-{test,clippy,fmt}-final/`, `green-math-golden/`, `j34-contract-final/` |
+| R4 反映後 Red 独立再現（R2 Round 2） | 101 | `0 passed; 10 failed`（テスト追加後の全 10 件失敗） | `r2-verify-r2/red_repro_stub.log` |
+| R4 反映後 最終ワークスペーステスト | 0 | **62/62 通過**（`pointlio-estimator` 10、`pointlio-ivox` 16、`pointlio-math` 24、`pointlio-preprocess` 12） | `r4-final-test/` |
+| R4 反映後 `clippy --all-targets -- -D warnings` | 0 | 0 警告・0 エラー | `r4-final-clippy/` |
+| R4 反映後 `fmt --all -- --check` | 0 | 差分なし | `r4-final-fmt/` |
+| R4 反映後 `rust/run_math_golden.sh` 回帰 | 0 | 全 13 部品 `0 differ`（`predict_state` 0/60、`predict_cov` 0/30） | `r4-final-math-golden/`, `r4-final-math-golden-out/` |
+| R4 反映後 `tests/trace/test_compare_j3_j4.py` | 0 | 8/8 通過 | `r4-final-j34-contract/` |
+
+最終検証 5 件（`r4-final-*`）の `results.json` はすべて `head=556a8a34b66c62b33905b3137009957912bc4b9d`、`changes=199775ad58b4e7607a8851122026fe0e37e3bbdea91f8933e5cf486151c95547` で一致し、`evidence.py --verify` をすべて終了 0 で通過した。
+
+### R1〜R4 の結果
+
+- **R1（範囲・HEAD・証拠照合）**: 基点 `556a8a3` 不変、許可 7 ファイル（`rust/Cargo.toml`、`rust/Cargo.lock`、`rust/pointlio-estimator/{Cargo.toml,src/{lib,predict,buffers}.rs,tests/estimator_l1.rs}`）以外に変更なし。`session_end.py` 終了 0（`agent configuration: OK`）。
+- **R2（独立検証）**: 初回のプロジェクト登録 `verifier` は Antigravity 環境でコマンド実行・書込ツール未付与のため停止（ただし `j34-contract` のスナップショット差分を検出）。実行ツール付き独立サブエージェント `r2-verifier` で Round 1（`r2-verify/`、全 7 検査通過・Red 0/9・Green 61/61）および R4 反映後の Round 2（`r2-verify-r2/`、全 7 検査通過・Red 0/10・Green 62/62・証拠 6 件 `--verify` 通過）を独立再実行した。
+- **R3（独立差分レビュー）**:
+  - Round 1（固定差分 `r3-review/changes.patch`、SHA256 `4eabaac7379dc255247dfe37dfcf6075d679e787340180f9e62d1238d9648761`）: **必須 0 件・推奨 1 件（S4i・S4g の `dt <= 0.0` 非スキップ試験）・軽微 3 件**（`r3-review/review.md`）。
+  - Round 2（R4 反映後の固定差分 `r3-review-r2/changes.patch`、SHA256 `8a23316774d4173e7ddaba4def4125a187f76ec4cd358f3dd583a607c6b4469a`）: **必須 0 件・推奨 1 件・軽微 2 件**（`r3-review-r2/review.md`）。
+- **R4（判定）**:
+  - Round 1 の推奨 1 件（S4i・S4g の `dt = 0.0, -0.0, -0.005` 非スキップ試験 `s4_predict_state_handles_zero_and_negative_dt_without_modifying_cov` 追加）と軽微 3 件（`omg`/`acc` 3 軸の解析照合と `vel` 増加検証、期待値 `bv.is_finite()` 検査と `SHA256SUMS` 前提コメント、`predict` 署名の意図コメント）をすべて反映し、R1〜R3 Round 2 で再検証した。
+  - Round 2 の必須 0 件を確認したうえで、推奨 1 件（`load_math_golden` 内の自前 SHA-256 検証と `record.input` 有限性検査）は実行前の `SHA256SUMS` 照合・`evidence.py --input`・`r4-final-math-golden` で担保済みのため手順 2 ではコード非変更とし手順 4 の試験共通化候補へ持ち越し。軽微 2 件（`OutputFilter` S4i/S4g の `q` 引数、伝播後共分散の半正定値性検査）は前者は `esekf::predict` との対応維持、後者は `pointlio-math` の `predict_covariance_stays_symmetric_positive`（最小固有値 20 ケース、今回 62/62 に含む）で担保済みのため現状維持とした。
+
+### 残項目・未検証事項
+
+- 後続手順: 手順 3（S6 IMU 更新の移植と部品照合）、手順 4（S7 LiDAR 更新の移植、C の候補生成・段階再実行コマンドの[主要コマンド](../commands.md)登録、開発用 2 本の J3/J4 照合と段階別注入確認）、手順 5（最終レビュー・完了ゲート）。
+- 今回の範囲外（未実行）: C++ 側 `tests/trace/run_trace_tests.sh` の再実行（`src/`・`include/`・`tests/` は非変更）、S6・S7 の Rust 実装および開発用 B 完全トレースへの段階再実行。
+- 共通ツールの気づき（依頼範囲外のため未変更）: `rust/run.sh` はコンテナへ `OMP_NUM_THREADS` を渡さない。また `check_approvals.py port estimator` は確定済みゲート §8 の表現と合わず終了 1 になる（既知）。
+

@@ -1,0 +1,12 @@
+[package]
+name = "pointlio-estimator"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+pointlio-math = { path = "../pointlio-math" }
+
+[lints.rust]
+unsafe_code = "deny"
