@@ -63,6 +63,55 @@ class Sessions(unittest.TestCase):
         self.assertIn('[D3]', hook.stdout)
         self.assertEqual(hook.stderr.count('checked '), 1)
 
+    def test_focused_start(self):
+        repo = self.root/'repo'
+        subprocess.run(['git', 'init', '-qb', 'dev', repo], check=True)
+        (repo/'agents/tools').mkdir(parents=True)
+        (repo/'agents/plans').mkdir()
+        (repo/'docs/gates').mkdir(parents=True)
+        shutil.copy(TOOLS/'session_start.py', repo/'agents/tools')
+        (repo/'docs/README.md').write_text(
+            '### 移植の範囲ごと\n| Sensor | — | 未着手 |\n### ゲート\n'
+            '[sensor](gates/2026-01-01-sensor-start.md)\n'
+            '## 2. 次の作業\nunrelated work\n### 人の判断を待っているもの\n'
+            '- [sensor](gates/2026-01-01-sensor-start.md) 許容誤差\n## 3. 文書\n')
+        (repo/'docs/gates/2026-01-01-sensor-start.md').write_text('状態: 下書き\n')
+        (repo/'agents/plans/sensor.md').write_text(
+            '状態: 草案\n元資料: [spec](../../docs/sensor-definition.md)\n## 2. 背景\nBL-123')
+        (repo/'docs/sensor-definition.md').write_text('BL-345')
+        ledger = repo/'docs/bug-ledger.md'
+        row = '| BL-123 | 仮説 | (a) | 測定 | 根拠 | — |'
+        ledger.write_text(row+'\n| BL-1234 | unrelated |\n')
+        subprocess.run(['git', '-c', 'user.name=test', '-c', 'user.email=a@example.org',
+                        'commit', '--allow-empty', '-qm', 'fixture'], cwd=repo, check=True)
+
+        def start(*args):
+            return subprocess.run([sys.executable, '-B', 'agents/tools/session_start.py', *args],
+                                  cwd=repo, input='resume', text=True, capture_output=True)
+        result = start('--scope', 'sensor')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for text in ['agents/plans/sensor.md', '未着手', '草案', 'docs/sensor-definition.md',
+                     'docs/gates/2026-01-01-sensor-start.md', '下書き', '許容誤差', 'BL-123', 'BL-345']:
+            self.assertIn(text, result.stdout)
+        self.assertNotIn('unrelated', result.stdout)
+        result = start('--bug', 'BL-123')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(row, result.stdout)
+        self.assertNotIn('unrelated', result.stdout)
+        for args in [('--scope', '../docs'), ('--scope', 'absent'), ('--bug', 'BL-99'),
+                     ('--bug', 'BL-123', '--scope', 'sensor')]:
+            self.assertNotEqual(start(*args).returncode, 0)
+        handoff = self.root/'note'
+        self.assertEqual(start('--save', handoff).returncode, 0)
+        resumed = start('--resume', handoff, '--scope', 'sensor')
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertIn('BL-345', resumed.stdout)
+        self.assertNotIn('unrelated', resumed.stdout)
+        ledger.write_text(row+'\n'+row)
+        self.assertNotEqual(start('--bug', 'BL-123').returncode, 0)
+        subprocess.run(['git', 'switch', '-q', '--detach'], cwd=repo, check=True)
+        self.assertNotEqual(start('--scope', 'sensor').returncode, 0)
+
     def test_real_decisions(self):
         for action in ('port', 'golden', 'tolerance'):
             self.assertTrue(approved(action, 'preprocess'), action)

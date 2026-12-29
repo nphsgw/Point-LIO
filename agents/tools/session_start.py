@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -30,12 +31,66 @@ def snapshot():
                 head=git('rev-parse', 'HEAD'), changes=digest.hexdigest())
 
 
+def show_bug(bug):
+    ledger = ROOT/'docs/bug-ledger.md'
+    rows = [(n, row) for n, row in enumerate(ledger.read_text().splitlines(), 1)
+            if row.startswith(f'| {bug} |')]
+    if not re.fullmatch(r'BL-\d+', bug) or len(rows) != 1:
+        sys.exit('expected one matching ID in docs/bug-ledger.md')
+    number, row = rows[0]
+    print(f'docs/bug-ledger.md:{number}', row, sep='\n')
+
+
+def show_scope(scope, hub):
+    # Use plan links and the progress table; never maintain a second status list.
+    plan = ROOT/'agents/plans'/f'{scope}.md'
+    if (not re.fullmatch(r'[a-z0-9_-]+', scope) or scope == 'template'
+            or not plan.is_file()):
+        sys.exit('unknown scope: use the file stem under agents/plans/')
+    text = plan.read_text()
+    state = next((s for s in text.splitlines() if s.startswith('状態:')), '状態不明')
+    print(plan.relative_to(ROOT), state.partition('(')[0][:60])
+    table = hub.partition('### 移植の範囲ごと')[2].partition('### ゲート')[0]
+    names = {scope}
+    for row in table.splitlines():
+        if row.startswith('| ') and (row.split('|')[1].strip().casefold() == scope
+                                      or f'../agents/plans/{scope}.md)' in row):
+            names.add(row.split('|')[1].strip().casefold())
+            print('docs/README.md §1', row)
+    refs = re.findall(r'\]\(\.\./\.\./docs/([a-z0-9_-]+-(?:definition|format)\.md)[#)]',
+                      text.partition('\n## ')[0])
+    for ref in dict.fromkeys(refs):
+        print('docs/'+ref)
+        definition = ROOT/'docs'/ref
+        if ref == scope+'-definition.md' and definition.is_file():
+            text += '\n' + definition.read_text()
+    bugs = sorted(set(re.findall(r'BL-\d+', text)))
+    if bugs:
+        print('docs/bug-ledger.md', *bugs)
+    for kind in ('start', 'complete'):
+        gates = sorted((ROOT/'docs/gates').glob(f'????-??-??-{scope}-{kind}.md'))
+        if gates:
+            gate = gates[-1]
+            status = next((s for s in gate.read_text().splitlines() if s.startswith('状態:')), '状態不明')
+            print(gate.relative_to(ROOT), status)
+    pending = hub.partition('### 人の判断を待っているもの')[2].partition('\n## ')[0]
+    for item in pending.splitlines():
+        if item.startswith('- ') and any(name in item.casefold() for name in names):
+            print('判断待ち', item[2:])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--save', type=Path)
     mode.add_argument('--resume', type=Path)
+    focus = parser.add_mutually_exclusive_group()
+    focus.add_argument('--scope', type=str.casefold, help='plan file stem, e.g. ivox')
+    focus.add_argument('--bug', help='exact ledger ID, e.g. BL-021')
     args = parser.parse_args()
+    focused = args.scope is not None or args.bug is not None
+    if focused and args.save:
+        parser.error('choose a focus at start or resume, not when saving')
     if args.save:
         dest = args.save.resolve()
         if dest == ROOT or ROOT in dest.parents:
@@ -48,8 +103,13 @@ def main():
         (dest/'session.json').write_text(json.dumps(record, ensure_ascii=False, indent=2))
         return
 
-    print(git('status', '--short', '--branch'), git('worktree', 'list'), sep='\n')
-    for ref in ['dev', 'origin/dev', 'origin/HEAD']:
+    if focused:
+        changes = git('status', '--porcelain').splitlines()
+        print(ROOT, git('branch', '--show-current'), git('rev-parse', '--short', 'HEAD'),
+              f'changed={len(changes)}')
+    else:
+        print(git('status', '--short', '--branch'), git('worktree', 'list'), sep='\n')
+    for ref in (['dev'] if focused else ['dev', 'origin/dev', 'origin/HEAD']):
         if subprocess.run(
                 ['git', 'rev-parse', '--verify', '--quiet', ref], cwd=ROOT,
                 stdout=subprocess.DEVNULL).returncode == 0:
@@ -58,12 +118,17 @@ def main():
             sys.exit('missing local dev')
     print('hooks:', subprocess.run(['git', 'config', '--get', 'core.hooksPath'],
                                    cwd=ROOT, capture_output=True, text=True).stdout.strip() or 'default')
-    hub = ROOT/'docs/README.md'
-    tasks = hub.read_text().partition('## 2. ')[2].partition('## 3. ')[0] if hub.is_file() else ''
-    print(tasks or 'WARN: check docs/README.md section 2 before editing', flush=True)
-    subprocess.run([sys.executable, '-B', 'tests/docs/check_workspace.py'], cwd=ROOT, check=True)
     if not git('branch', '--show-current') or git('rev-list', '--count', 'HEAD..dev') != '0':
         sys.exit('detached or behind dev: verify base before editing')
+    hub = ROOT/'docs/README.md'
+    if args.scope is not None:
+        show_scope(args.scope, hub.read_text())
+    elif args.bug is not None:
+        show_bug(args.bug)
+    else:
+        tasks = hub.read_text().partition('## 2. ')[2].partition('## 3. ')[0] if hub.is_file() else ''
+        print(tasks or 'WARN: check docs/README.md section 2 before editing', flush=True)
+        subprocess.run([sys.executable, '-B', 'tests/docs/check_workspace.py'], cwd=ROOT, check=True)
     if args.resume:
         record = json.loads((args.resume/'session.json').read_text())
         if record['state'] != snapshot() or not 0 <= time.time()-record['saved'] <= 7*86400:

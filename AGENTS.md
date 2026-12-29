@@ -1,4 +1,4 @@
-通常作業は `python3 -B agents/tools/session_start.py` で開始し、交代・終了時は[共通手順](agents/handoff/workflow.md)に従う。独立レビューは依頼書の範囲だけを読む。
+通常作業は `python3 -B agents/tools/session_start.py` で開始する。対象が決まっていれば `--scope ivox` または `--bug BL-021` のように絞る。交代・終了時は[共通手順](agents/handoff/workflow.md)に従う。独立レビューは依頼書の範囲だけを読む。
 
 # プロジェクトの地図
 

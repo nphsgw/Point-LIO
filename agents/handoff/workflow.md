@@ -4,13 +4,21 @@ Codex・Claude Code・Antigravity の担当を依頼ごとに決める。検証�
 
 ## 開始・中断・再開
 
+対象に応じて1つ選ぶ。特定の作業では全体の進捗と無関係なブランチ情報を省く。
+
 ```sh
+python3 -B agents/tools/session_start.py --scope ivox
+python3 -B agents/tools/session_start.py --bug BL-021
 python3 -B agents/tools/session_start.py
 ```
 
-ローカルの dev と対象コミットの差、worktree、未コミット変更、判断待ち、hook を確認する。スクリプトがない環境でも作業場所と基点を照合する。編集は同じ worktree に同時に1人。調査専用 worktree と独立レビューは[依頼書](subagent-brief.md)の範囲に従う。R3 には診断・引き継ぎを渡さない。
+- `--scope` はプランのファイル名（拡張子なし）。範囲表、プラン冒頭の仕様リンク、プラン・同名の定義文書に現れる台帳 ID、最新の着手・完了ゲートと判断待ちを案内する。実装の可否は原文で確認する。
+- `--bug` は台帳の該当行を行番号付きで表示する。
+- 引数なしは全体の棚卸し。別 worktree・リモート追跡参照・全体の判断待ちも確認できる。
 
-中断時だけ[メモ](session-template.md)を外部の NOTE に用意し、双方から読める新規ディレクトリ HANDOFF に保存する。保存時は作業状態だけを記録する。再開時は通常の開始診断も行う。
+どの開始方法でも作業場所・基点・hook を確認し、変更があれば `git status --short` で対象を確かめる。スクリプトがない環境でも作業場所と基点を照合する。編集は同じ worktree に同時に1人。調査専用 worktree と独立レビューは[依頼書](subagent-brief.md)の範囲に従う。R3 には診断・引き継ぎを渡さない。
+
+中断時だけ[メモ](session-template.md)を外部の NOTE に用意し、双方から読める新規ディレクトリ HANDOFF に保存する。保存時は作業状態だけを記録する。再開時は `--resume` にも `--scope` または `--bug` を付けられる。
 
 ```sh
 python3 -B agents/tools/session_start.py --save "$HANDOFF" < "$NOTE"
