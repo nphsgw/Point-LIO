@@ -96,3 +96,46 @@ B の境界修正の結果は上記を参照。着手ゲートの独立レビュ
 - 今回の範囲外（未実行）: C++ 側 `tests/trace/run_trace_tests.sh` の再実行（`src/`・`include/`・`tests/` は非変更）、S6・S7 の Rust 実装および開発用 B 完全トレースへの段階再実行。
 - 共通ツールの気づき（依頼範囲外のため未変更）: `rust/run.sh` はコンテナへ `OMP_NUM_THREADS` を渡さない。また `check_approvals.py port estimator` は確定済みゲート §8 の表現と合わず終了 1 になる（既知）。
 
+## 手順 3: S6 IMU 更新の Rust 移植(2026-12-30)
+
+- ブランチ・基点: `feat/pointlio-estimator-step3`（`dev` の `01c9d4fa07d5a88883d2af942f59ec2e7a3b3d73` から作成、人の承認後にコミットして dev へ統合）
+- 先行反映した共通ツール修正: `01c9d4f`（`rust/run.sh` の `OMP_NUM_THREADS` 既定 `1` 引き渡し、`agents/commands.md` 更新、`check_approvals.py` の確定済み推定器ゲート認識、`tests/docs/test_sessions.py` 追加）および手順 2 統合 `9ecc05e`。
+- 証拠の保存先: `~/data/slamrun-runs/estimator-step3-2026-12-30/`
+- 固定 Rust イメージ: `point-lio-rust`（`sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5`）。`bash rust/run.sh` 経由で `--network none`、`--locked --offline`、コンテナ内 `OMP_NUM_THREADS=1` を維持。ホスト Cargo 未使用。
+- `unsafe`: **0 件・0 行**（`Cargo.toml` に `[lints.rust] unsafe_code = "deny"`、`src/lib.rs`・`tests/estimator_l1.rs`・`tests/estimator_imu_l1.rs` に `#![deny(unsafe_code)]`）。
+- 入力・ゴールデン照合: `golden/estimator/SHA256SUMS`（`imu-0.bin`〜`imu-4.bin` 含む 8 件）と `golden/math/SHA256SUMS` が一致。最終評価データは封印維持。
+
+### 実装内容と検証結果
+
+- `rust/pointlio-estimator/src/linalg.rs`: Eigen 3.3.7 `PartialPivLU::unblocked_lu`（`size = 6 <= 16`）と列指向前進・後退代入による `inverse6`、および S6 用行列積（`mul_30x6_6x6`・`mul_30x6_vec6`・`mul_30x6_6x30`、昇順 `k` 積和・FMA なし・`unsafe` 0 行）。
+- `rust/pointlio-estimator/src/imu.rs`: `ImuUpdateParams`（`CANONICAL_AVIA`・`CANONICAL_OUSTER`）・`ImuMeasurement`・`ImuObservation`・`ImuUpdateResult`・`h_model_imu_output`・`update_imu`（`maximum_iter = 1`、生測定の `abs() >= 0.99 * satu_*` 飽和判定、飽和軸の `PHT` 列・`HP` 行を 0 に保ちつつ全 6 軸に `R_IMU` を加算、`P -= K * HP` の後に `x.boxplus(dx, 1.0)`）。
+- `rust/pointlio-estimator/src/lib.rs`・`src/predict.rs`: S6 公開シンボルおよび `OutputFilter::update_imu` を接続。
+- `rust/pointlio-estimator/tests/estimator_imu_l1.rs`: B 出典テスト 8 件（`golden/estimator/imu-0.bin`〜`imu-4.bin` 各 7,590 B の完全ビット一致、ジャイロ・加速度飽和境界、全軸飽和、密集共分散、`check_satu = false`、`inverse6` 行置換/SPD/特異、`OutputFilter` 一致）。
+
+| 検証 | 終了コード | 結果 | 証拠ディレクトリ |
+| --- | ---: | --- | --- |
+| 初回 Red（スタブ + B 出典テスト 8 件） | 101 | `0 passed; 8 failed` | `red-s6-l1-assertions/` |
+| Red 独立再現（R2） | 101 | `0 passed; 8 failed` | `r2-verify/02-red_repro_stub.log` |
+| 最終ワークスペーステスト | 0 | **70/70 通過**（`estimator_imu_l1` 8、`estimator_l1` 10、`ivox` 16、`math` 24、`preprocess` 12） | `final3-test/` |
+| `clippy --all-targets -- -D warnings` | 0 | 0 警告・0 エラー（`linalg.rs` の列指向三角代入ループ 1 箇所のみ `#[allow(clippy::needless_range_loop)]`） | `final3-clippy/` |
+| `fmt --all -- --check` | 0 | 差分なし | `final3-fmt/` |
+| `rust/run_math_golden.sh` 回帰 | 0 | 全 13 部品 `0 differ` | `final3-math-golden/`, `final3-math-golden-out/` |
+| `tests/trace/test_compare_j3_j4.py` | 0 | 8/8 通過 | `final3-j34-contract/` |
+
+最終検証 5 件（`final3-*`）の `results.json` はすべて `head=01c9d4fa07d5a88883d2af942f59ec2e7a3b3d73`、`changes=ab5215fed6b5f5d4961c29933938aea7dfd906cc250065b57a1c11484d4bf609` で一致し、`evidence.py --verify` を終了 0 で通過した。
+
+### R1〜R4 の結果
+
+- **R1（範囲・HEAD・証拠照合）**: 基点 `01c9d4fa07d5a88883d2af942f59ec2e7a3b3d73` 不変、許可 5 ファイル（`rust/pointlio-estimator/src/{lib,predict,linalg,imu}.rs`、`tests/estimator_imu_l1.rs`）以外に変更なし。`session_end.py` 終了 0（`agent configuration: OK`）。証拠 6 件の `--verify` すべて終了 0。
+- **R2（独立検証）**: 実行ツール付き独立サブエージェント `r2-verifier` が全 7 検査（証拠 6 件 `--verify`、Red `0 passed; 8 failed` 再現、`rust/run.sh test` 70/70、`clippy`、`fmt`、`test_compare_j3_j4.py` 8/8、`golden/estimator/SHA256SUMS` 照合）を通過（`r2-verify/result.json`）。
+- **R3（独立差分レビュー）**: 固定差分 `r3-review/changes.patch`（SHA256 `bf3dbfafa6b32cfe6fc4d1d101fcbec672e44f4d3c0dc752344a87e7e9f244ce`）に対し、独立 `reviewer` が **必須 0 件・推奨 2 件・軽微 3 件**を報告（`r3-review/review.md`）。
+- **R4（判定）**: 必須 0 件のため手順 3 は合格。
+  - 推奨 2（密集 `P` での Eigen 3.3.7 とのビット一致確認）は `imu-0..4.bin` が `P = I` であるため手順 4 の開発用 2 本 B 完全トレース再実行（S6 OUT の `z_IMU`・状態・共分散ビット一致）で必ず確認し、差が出れば基準を緩めず演算順を揃える。
+  - 推奨 1（非対称密集行列で消去と行置換を両方起こす `inverse6` 試験）と軽微 1〜3（加速度飽和境界の `(-boundary.next_up(), true)` 対称化、密集 `P` の PSD 検査、`inv*A`・非零特異行列・テスト内 SHA-256 照合）は手順 4 の行列演算拡張・段階再実行試験と合わせて整理する候補として記録した。
+
+### 残項目・未検証事項
+
+- 手順 4: S7 LiDAR 更新（5×3 列ピボット QR、有効点数 0 / 1〜29 / 30 以上の 3 分岐、可変・30×30 逆行列、S8 出力契約）、C 部品候補生成・段階再実行コマンドの[主要コマンド](../commands.md)登録、開発用 2 本の B 完全トレースでの S6（密集 `P` ビット一致含む）・S7 の J3/J4 無注入対照・段階別注入。
+- ワークスペース整理の持ち越し: `seasnake` worktree（`/home/yukihasegawa/orca/workspaces/Point-LIO/seasnake`）は `git worktree prune --expire now` でも削除されず、参照中の `nphsgw/refactor-review-and-test` ブランチを含め未変更のまま残している（他 4 本のマージ済みローカルブランチは削除済み）。
+
+

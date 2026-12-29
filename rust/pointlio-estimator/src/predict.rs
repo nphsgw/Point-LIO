@@ -3,6 +3,7 @@
 //! `process_noise_cov_output` (`src/Estimator.cpp:46`), and
 //! `predict_state_to_imu` / `predict_cov_to_imu` / `predict_state_to_group`
 //! (`src/laserMapping.cpp:618-678`).
+use crate::imu::{ImuMeasurement, ImuUpdateParams, ImuUpdateResult, update_imu};
 use pointlio_math::{esekf, linalg::Mat30, state::StateOutput};
 
 /// Diagonal 3x3 block variances for the 30-DOF output-state process noise `Q_output`.
@@ -124,5 +125,13 @@ impl OutputFilter {
 
     pub fn predict_cov_to_imu(&mut self, q: &Mat30, dt_cov: f64) -> bool {
         predict_cov_to_imu(&mut self.x, &mut self.p, q, dt_cov)
+    }
+
+    pub fn update_imu(
+        &mut self,
+        meas: &ImuMeasurement,
+        params: &ImuUpdateParams,
+    ) -> ImuUpdateResult {
+        update_imu(&mut self.x, &mut self.p, meas, params)
     }
 }
