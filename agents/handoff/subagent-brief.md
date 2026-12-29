@@ -2,7 +2,7 @@
 
 状態: 草案(2026-11-30 改訂)
 
-Claude Code と Codex で [subagent](../README.md#claude-code-と-codex-の-subagent) に作業を頼むときの共通の依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。プランに沿った Codex への実装の依頼は[指示書](brief-template.md)を使う。
+Claude Code・Codex・Antigravity で [subagent](../README.md#claude-code-と-codex-の-subagent) に作業を頼むときの共通の依頼書。少ない文脈で的を外さないように、事実は写さずにリンクと行の範囲で渡し、返答を短く決めた形にする。プランに沿った Codex への実装の依頼は[指示書](brief-template.md)を使う。
 
 ## 書き方
 
@@ -20,6 +20,10 @@ Claude Code と Codex で [subagent](../README.md#claude-code-と-codex-の-suba
 - investigator は `isolation: worktree` で起動する。worktree は既定で上流の既定のブランチ(`origin/HEAD`)から作られる。依頼書の「実行してよいもの」の先頭に `git checkout --detach <コミット>` と `git rev-parse HEAD` を入れ、対象コミットの照合までを起動時の準備とする
 - [.claude/hooks/remove-agent-worktree.sh](../../.claude/hooks/remove-agent-worktree.sh) が `SubagentStop` で調査専用 worktree を片付ける。フックが標準入力の JSON から `agent_id` を読むために `jq` が要る。未コミットの変更、Git が無視しない未追跡ファイル、またはほかの参照から辿れないコミットがあれば残す。Git が無視する生成物は保持判定に含まれないので、必要な分は終了前に出力先へ保存する。残った場合は理由と中身を確認し、必要な変更やコミットを保全してから、同じスクリプトを `<agent_id>` 付きで再実行する
 - 製品固有の読み込み・隔離の実測は [設定の検証記録](../records/shared-agent-config.md) を見る
+
+### Antigravity の起動
+
+`agy agents` で登録を確認し、会話を引き継がない新規セッションで役割を選ぶ。読み取り範囲と出力先を依頼書で指定し、調査用 worktree は下の Codex と同じ手順で依頼元が用意・回収する。権限や隔離を確認できなければ確認済みの環境に引き継ぐ。
 
 ### Codex の起動
 
@@ -55,6 +59,7 @@ worktree: 【Codex の investigator だけ。依頼元のチェックアウト�
 ```
 
 ## 改善の記録
+実績の集計は[共通手順](workflow.md)の「独立レビューと次回の担当選び」を参照する。
 
 依頼ごとに、依頼元が `~/data/slamrun-runs/dispatch-log.tsv` に1行足す。出力先への書き込み可否とは別に、このログに追記できることを確認する。追記できない場合は未記録であることと理由を報告する。
 

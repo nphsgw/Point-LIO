@@ -165,7 +165,7 @@ flowchart TD
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
 | [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開 |
-| [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code と Codex で共通に使う subagent への依頼書と、改善の記録 |
+| [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | 3ツールで共通に使う subagent への依頼書と、改善の記録 |
 | [shared-agent-config.md](../agents/records/shared-agent-config.md) | 記録 | subagent の共通設定で実行した検証と未確認の範囲 |
 
 リポジトリ直下の README.md と Log/guide.md は上流(hku-mars/Point-LIO)のもので、このプロジェクトの文書ではない。
@@ -208,7 +208,7 @@ flowchart TD
 | ゲートの判定 | ゲート記録の8節(方針を変える判定は、中身を計画書の決定事項に書き、8節からリンクする) |
 | 実装で決めたこと・次の手順への引き継ぎ・完了時の未検証の範囲 | その作業のプラン(完了時に持ち越しを完了時の節へ集約する) |
 | 手順ごとの実施記録(途中の未検証の事項を含む) | agents/records/ の実施記録 |
-| 両ツールで共通の subagent の役割指示と登録用の説明 | `.claude/agents/<役割>.md` の本文と YAML ヘッダーの `description` |
+| 3ツールで共通の subagent の役割指示と登録用の説明 | `.claude/agents/<役割>.md` の本文と YAML ヘッダーの `description` |
 | subagent への依頼書、ツール別の起動・後始末、依頼ログの記録方法 | [subagent-brief.md](../agents/handoff/subagent-brief.md) |
 | 文書監査の対象と手順 | この節の「文書の監査」 |
 
@@ -264,7 +264,7 @@ flowchart TD
 
 ### 文書の監査
 
-Claude Code または Codex の `doc-auditor`([共通の定義](../.claude/agents/doc-auditor.md))に、観点を分けた3つの依頼を並列に出す。依頼書は [subagent-brief.md](../agents/handoff/subagent-brief.md) の形にする。
+Claude Code・Codex・Antigravity のいずれかの `doc-auditor`([共通の定義](../.claude/agents/doc-auditor.md))に、観点を分けた3つの依頼を並列に出す。依頼書は [subagent-brief.md](../agents/handoff/subagent-brief.md) の形にする。
 
 | 依頼 | 観点 |
 | --- | --- |
@@ -277,6 +277,6 @@ Claude Code または Codex の `doc-auditor`([共通の定義](../.claude/agent
 3. 選ばれた指摘のうち「要判断でない」ものは依頼元が直す。「要判断」のものは人が決めてから直す
 4. 直したら検査スクリプトを走らせ、人の承認を得てコミットする
 
-監査の対象の既定は、前回の監査から変わった文書(初回は AGENTS.md・この文書・agents/ の手順とルール)。共通の subagent 設定を監査するときは、[設定の配置](../agents/README.md#claude-code-と-codex-の-subagent)にある両ツールの登録と共通の役割本文も読む。
+監査の対象の既定は、前回の監査から変わった文書(初回は AGENTS.md・この文書・agents/ の手順とルール)。共通の subagent 設定を監査するときは、[設定の配置](../agents/README.md#claude-code-と-codex-の-subagent)にある3ツールの登録と共通の役割本文も読む。
 
 表記の規則は前もって作らない。同じ揺れが2回以上指摘されたら、規則にするかを人が決める([ルールを足す条件](../agents/README.md)と同じ)。

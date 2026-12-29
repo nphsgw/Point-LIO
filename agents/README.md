@@ -38,9 +38,9 @@ Claude Code がプランとレビューを、Codex が実装を担当すると�
 
 ## Claude Code と Codex の subagent
 
-両方で `doc-auditor`・`investigator`・`locator`・`reviewer`・`verifier` を同じ名前で呼べる。共通の作業ルールは `AGENTS.md` にあり、Claude Code は `CLAUDE.md` のリンクから読む。
+Antigravity を含む3ツールで `doc-auditor`・`investigator`・`locator`・`reviewer`・`verifier` を同じ名前で呼べる。共通の作業ルールは `AGENTS.md` にあり、Claude Code は `CLAUDE.md` のリンクから読む。
 
-役割の指示は [`.claude/agents/`](../.claude/agents/) の Markdown 本文に置く。Claude Code は本文を直接読み、Codex の [`.codex/agents/`](../.codex/agents/) は同じ本文を読むよう指示する。役割の `description` の正本は `.claude/agents/<役割>.md` の YAML ヘッダーとし、変更時は Codex の登録にも同じ文を入れる。
+役割の指示は [`.claude/agents/`](../.claude/agents/) の Markdown 本文に置く。Claude Code は本文を直接読み、Codex の [`.codex/agents/`](../.codex/agents/) と Antigravity の `.agents/agents/` は同じ本文を読むよう指示する。役割の `description` の正本は `.claude/agents/<役割>.md` の YAML ヘッダーとし、変更時は Codex の登録にも同じ文を入れる。
 
 Claude Code は各定義の `model` と `tools` を使う。Codex のモデルと権限は依頼元のセッションの設定に従い、役割ごとの読み書きの範囲は共通の本文と依頼書で指定する。起動と調査専用 worktree の手順は [subagent-brief.md](handoff/subagent-brief.md)、確認した範囲は [設定の検証記録](records/shared-agent-config.md) を見る。
 

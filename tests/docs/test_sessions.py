@@ -12,9 +12,42 @@ sys.path[:0] = [str(TOOLS), str(ROOT/'tests/docs')]
 from check_approvals import approved
 from check_agent_config import check
 from session_end import extra
+from metrics import summarize
+from review import create
 
 
 class Sessions(unittest.TestCase):
+    def test_metrics(self):
+        rows = [['1', 'port', 'M', 'impl', 'A', 'X', '1', '-'],
+                ['2', 'port', 'M', 'impl', 'A', 'X', '0', '2'],
+                ['3', 'port', 'L', 'impl', 'A', 'X', '1', '0']]
+        groups = list(summarize(rows))
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[-1][-2:], ['0.50(2)', '2.00(1)'])
+
+    def test_review_scope(self):
+        import session_start
+        import review
+        from unittest.mock import patch
+        repo = self.root/'repo'
+        repo.mkdir()
+        def git(*args):
+            subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
+        git('init')
+        (repo/'file').write_text('base')
+        git('add', 'file')
+        git('-c', 'user.name=test', '-c', 'user.email=a@example.org', 'commit', '-m', 'hidden')
+        (repo/'file').write_text('edit')
+        (repo/'new').write_text('added')
+        dest = self.root/'review'
+        with patch.object(session_start, 'ROOT', repo), patch.object(review, 'ROOT', repo):
+            self.assertEqual(extra('HEAD', ['file']), {'new'})
+            create('HEAD', dest, 'spec', 'safety')
+        diff = (dest/'changes.patch').read_text()
+        self.assertIn('+added', diff)
+        self.assertIn('+edit', diff)
+        self.assertNotIn('hidden', diff)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
