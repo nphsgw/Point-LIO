@@ -62,7 +62,7 @@
 
 上から順に優先。状態は1節を見る。
 
-1. 推定器の範囲の着手準備([計画書](rust-reimplementation-verification-plan.md) §6 の条件 1〜5 と着手ゲート)
+1. 推定器の範囲の着手準備。[範囲定義と着手条件の照合](estimator-definition.md)に沿って不足を埋め、移植プランと着手ゲートを用意する
 2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -130,6 +130,7 @@ flowchart TD
 | [state-definition.md](state-definition.md) | 仕様 | 状態・誤差状態・座標系・単位(§6 の条件1) |
 | [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
 | [ivox-definition.md](ivox-definition.md) | 仕様 | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の入出力・演算・LRU/退避・近傍探索の仕様(§6 の条件1) |
+| [estimator-definition.md](estimator-definition.md) | 仕様 | 推定器(S4i・S5・S6・S4g・S7)の入出力・演算・分岐と、着手条件 1〜5 の証拠・不足項目 |
 | [trace-format.md](trace-format.md) | 仕様 | 段階ごとの記録の形式(前処理から後の L2) |
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
 | [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
