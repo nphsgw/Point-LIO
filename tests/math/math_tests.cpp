@@ -978,6 +978,31 @@ TEST(PointOrder, DenseFlagWithNonFiniteInputSkipsNonFinite)
     EXPECT_EQ(checked, 9u);
 }
 
+TEST(EstimatorBuffers, StorageMatchesEachFrame)
+{
+    resize_observation_buffers(2);
+    EXPECT_EQ(pbody_list.size(), 2u);
+    EXPECT_EQ(crossmat_list.size(), 2u);
+    resize_observation_buffers(1);
+    EXPECT_EQ(pbody_list.size(), 1u);
+    EXPECT_EQ(crossmat_list.size(), 1u);
+    resize_observation_buffers(0);
+    EXPECT_TRUE(pbody_list.empty());
+    EXPECT_TRUE(crossmat_list.empty());
+}
+
+TEST(EstimatorBuffers, RejectsCountsAboveSelectionCapacity)
+{
+    const std::size_t capacity = sizeof(point_selected_surf) / sizeof(point_selected_surf[0]);
+    ASSERT_EQ(capacity, 100000u);
+    EXPECT_NO_THROW(resize_observation_buffers(capacity));
+    EXPECT_THROW(resize_observation_buffers(capacity + 1), std::length_error);
+    EXPECT_EQ(pbody_list.size(), capacity);
+    EXPECT_EQ(crossmat_list.size(), capacity);
+    std::vector<V3D>().swap(pbody_list);
+    std::vector<M3D>().swap(crossmat_list);
+}
+
 TEST(TraceS8, ActualInsertionIndicesEvictionsAndPidOverflow)
 {
     const auto saved_map=ivox_;

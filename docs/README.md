@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-29(iVox の Rust 移植と完了ゲート通過を反映)
+最終更新: 2026-12-29(iVox の完了ゲート通過と推定器の台帳 BL-014・BL-016 の判断を反映)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -24,7 +24,7 @@
 | フェーズ | 状態・根拠 |
 | --- | --- |
 | **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外(持ち越し): 入力生成器・性能計測・MSan(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
-| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み27・再現済み1・仮説6)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
+| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
 | **フェーズ2: B の作成とテスト固定** | **進行中**(3/5 範囲で条件1〜5 済: ①数学・②前処理・③iVox。④推定器・⑤イベントループは未着手。B のタグ未作成) |
 | **フェーズ3: Rust 実装(C)** | **進行中**(3/5 範囲完了: ①数学・②前処理・③iVox 完了、④推定器・⑤イベントループ 未着手。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **未着手**(C の完成待ち) |
@@ -71,7 +71,7 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
-- 台帳の仮説 6 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
+- 台帳の仮説 4 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
 
@@ -135,6 +135,7 @@ flowchart TD
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
 | [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
 | [golden/ivox/README.md](../golden/ivox/README.md) | 仕様 | iVox のゴールデン出力の形式・出所・更新の規則 |
+| [golden/estimator/README.md](../golden/estimator/README.md) | 仕様 | 推定器の部品ゴールデン出力の形式・出所・照合 |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |

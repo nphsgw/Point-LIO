@@ -979,8 +979,7 @@ void prepare_lidar_groups(const Record& record)
     for (auto& count : time_seq) count = input.integer();
     feats_down_world->resize(points);
     Nearest_Points.resize(points);
-    pbody_list.resize(points);
-    crossmat_list.resize(points);
+    resize_observation_buffers(points);
     effct_feat_num = 0;
     for (size_t i = 0; i < points; ++i)
     {
