@@ -1,20 +1,21 @@
 # ゲート: iVox の範囲の着手(2026-12-29)
 
-状態: 下書き
+状態: 判定済み(2026-12-29)
 判定の基準: [計画書](../rust-reimplementation-verification-plan.md) §6 の5条件(iVox の範囲: `IVox`・`pointBodyToWorld`・S3c・S8)
-対象のコミット: `dev` の `3b06a83`(準備コミット `366da60` 統合済み)＋本第 1 段階修正差分(確定コミット時に具体ハッシュを記載)
+対象のコミット: `dev` の `3b06a83` 上の作業ブランチ `feat/ivox-approval`(準備修正 `f9870b3`・基準登録 `51b61c2`・ゴールデン正式書き出し `e62e05e` を含む)
 
 手順は [docs/README.md](../README.md) の5節「ゲートの手順」。判定の後は書き換えない。
 
 ## 1. 検査スクリプト
 
-第 1 段階再検証(基点 `3b06a83` + 未コミット 15 ファイル差分。一時証跡ディレクトリ: `<appDataDir>/brain/3b500233-53a7-4c17-9e16-7d0209cf2113/scratch/ivox-gate-stage1/evidence/` および `ivox-gate-stage1-r3fix/evidence/`、`evidence.py --verify` 全件通過):
+確定時点(第 1 段階修正 `f9870b3`・基準登録 `51b61c2`・`golden/ivox/` 正式書き出し `e62e05e`、一時証跡ディレクトリ: `<appDataDir>/brain/3b500233-53a7-4c17-9e16-7d0209cf2113/scratch/ivox-gate-stage1/evidence/` および `ivox-gate-stage1-r3fix/evidence/`、`evidence.py --verify` 全件通過):
 
-- `python3 -B tests/docs/check_docs.py`: 終了 0(`checked 51 documents, 0 findings`)
+- `python3 -B tests/docs/check_docs.py`: 終了 0(`checked 52 documents, 0 findings`)
 - `python3 -B tests/docs/test_check_docs.py`: 終了 0(`Ran 22 tests`, `OK`)
-- `python3 -B tests/docs/check_workspace.py`: 終了 0(`warnings=3 infos=1` — 未コミット 15 パス・本下書きゲート・滞留仮説 8 件、別 worktree 使用中で削除不可の `nphsgw/refactor-review-and-test` 1 本)
 - `python3 -B tests/docs/check_agent_config.py`: 終了 0(`agent configuration: OK`)
 - `python3 -B tests/ivox/test_compare_ivox_golden.py`: 終了 0(`Ran 9 tests`, `OK`。Docker 固定イメージ内 Python 3.8 でも `9/9 OK`)
+- `tests/ivox/run_ivox_golden.sh check`: 終了 0(`golden/ivox/` 全 5 ファイル `SHA256SUMS` 一致・バイト単位自己照合 OK、計 127,906 B)
+- `bash tests/ivox/run_ivox_injections.sh golden/ivox ~/data/slamrun-runs/ivox-injections-20261229`: 終了 0(本注入確認・全 8 モード OK)
 
 ## 2. 判定の基準ごとの状況
 
@@ -23,10 +24,10 @@
 | 基準(計画書 §6) | 状況 | 根拠 |
 | --- | --- | --- |
 | 1. モード・座標系・単位・定義が文書になっている | 満たす | [ivox-definition.md](../ivox-definition.md)(正準設定・外部パラメータ・座標系 `L → I → W`・単位 `m`/`m²`、`inv_resolution_ = float(1.0 / double(res))`、`Pos2Grid`、`>= capacity` 退避、LRU 更新、`distance2` 右結合・BL-010/012、`hash_map`、`pointBodyToWorld` Eigen 3.3.7 V0 積和順(`rust/pointlio-math/src/linalg.rs` の `mul_vec3` 同一)、S3c、`MapIncremental` の `f32` 実除算と厳密 `<` を GCC 9.4.0・Eigen 3.3.7 で実測確認)。[state-definition.md](../state-definition.md) と接続 |
-| 2. 台帳で B の修正と未解決事項が辿れる | 判断が要る | 分類済み 4 件(BL-010 `fff663e`、BL-012 `86911cb`、BL-018 `c4db749`、BL-028 保留)に加え、仮説 2 件(BL-021 分類 `(c) → (b)` 確定・仕様固定案、BL-026 分類 `(a)` 確定・範囲外保留案)の正式分類・決定が人の判断待ち([bug-ledger.md](../bug-ledger.md)) |
-| 3. L1 テストと L2 差分試験が実行できる | 判断が要る(正式ゴールデン書き出しは承認待ち) | L1: `tests/ivox/ivox_tests.cpp`(11/11 PASS。`distance2` 右結合・`pointBodyToWorld` 行別結合順/`f64` 精度・`Pos2Grid` `4.5f` 分離・単一セル `K+4` 切り詰め・`hash_map` 手組みバイト列照合を含む)。既存回帰(前回 `366da60` 確認): `math_tests` 30/30・`ub_tests` 3/3・`preprocess_tests` 12/12 PASS。トレース: [trace-b.md](../../agents/plans/trace-b.md) 手順 17 完了。部品ゴールデン: スクラッチ領域で 5 ファイル(`PLIVXG01` v1、計 127,906 B)の生成・2 回実行バイト一致・`check` 通過を確認済み(リポジトリ内 `golden/ivox/` への正式書き出しは第 2 段階) |
+| 2. 台帳で B の修正と未解決事項が辿れる | 満たす | 分類済み 4 件(BL-010 `fff663e`、BL-012 `86911cb`、BL-018 `c4db749`、BL-028 保留)に加え、仮説 2 件(BL-021 分類 `(b)` 確定・仕様として固定、BL-026 分類 `(a)` 確定・範囲外保留)を 2026-12-29 に台帳反映済み([bug-ledger.md](../bug-ledger.md)) |
+| 3. L1 テストと L2 差分試験が実行できる | 満たす | L1: `tests/ivox/ivox_tests.cpp`(11/11 PASS。`distance2` 右結合・`pointBodyToWorld` 行別結合順/`f64` 精度・`Pos2Grid` `4.5f` 分離・単一セル `K+4` 切り詰め・`hash_map` 手組みバイト列照合を含む)。既存回帰(前回 `366da60` 確認): `math_tests` 30/30・`ub_tests` 3/3・`preprocess_tests` 12/12 PASS。トレース: [trace-b.md](../../agents/plans/trace-b.md) 手順 17 完了。部品ゴールデン: `golden/ivox/` へ正式書き出し済み(`e62e05e`、5 ファイル計 127,906 B、`SHA256SUMS`・`run_ivox_golden.sh check` 通過) |
 | 4. 入力・ソース・依存・設定が再現できる | 満たす | `point-lio-noetic:latest` = `:pinned`(`sha256:4ffccd04…`)の一致および `point-lio-rust`(`sha256:1aec8ce2…`)を確認済み。`OMP_NUM_THREADS=1`・`--network none`・対象絞りビルドで実行。照合器・契約テストの Python 3.8 互換確認済み |
-| 5. 合否判定が注入した誤りを検出できる | 判断が要る(登録承認待ち) | `(a, r)` 案 [ivox-tolerance-proposal.md](../ivox-tolerance-proposal.md) を作成(J1 反映済み、付録登録は第 2 段階の専用コミット)。照合器契約テスト(`test_compare_ivox_golden.py`) 9/9 PASS。スクラッチ基準に対する注入確認(`run_ivox_injections.sh`)で無注入対照通過＋全 7 障害注入が狙いどおりの部品のみ FAIL(終了コード・5 部品網羅検査含む)を確認済み(正式書き出し後に `golden/ivox/` に対して本実行する) |
+| 5. 合否判定が注入した誤りを検出できる | 満たす | `(a, r)` を [metrics-preregistration.md](../metrics-preregistration.md) 付録に登録済み(`51b61c2`、[ivox-tolerance-proposal.md](../ivox-tolerance-proposal.md))。照合器契約テスト(`test_compare_ivox_golden.py`) 9/9 PASS。正式書き出し後の `golden/ivox/` に対する本注入確認(`~/data/slamrun-runs/ivox-injections-20261229`)で無注入対照通過＋全 7 障害注入が狙いどおりの部品のみ FAIL(終了コード・5 部品網羅検査含む)を確認 |
 
 ## 3. 実績
 
@@ -59,14 +60,14 @@
   5. Rust `pointlio-ivox` の実装へ着手
 - 主なリスク: なし(`IVox` のアルゴリズム・演算順は実測で固定済み。Rust では `unsafe` 0 行で O(1) LRU splice・退避を実現するためインデックス管理の双方向リストを使う)。
 
-## 5. 判断待ち
+## 5. 判断事項(確定済み)
 
-1. **iVox の `(a, r)` 付録登録**: [ivox-tolerance-proposal.md](../ivox-tolerance-proposal.md) §3 の案を [metrics-preregistration.md](../metrics-preregistration.md) 付録へ専用コミットで登録してよいか。
-2. **`golden/ivox/` の正式書き出し**: `PLIVXG01` v1 の 5 ファイル(計約 125 KB)を `golden/ivox/` へ正式書き出しし、`golden/ivox/` に対する注入確認の本実行を行ってよいか。
-3. **台帳仮説 2 件の正式分類・決定**:
-   - **BL-021**: 分類を `(c)` → **`(b)`** で確定し、**仕様として固定**(B は変えず、C の iVox は `(x, y, z, intensity)` のみを保持する)
-   - **BL-026**: 分類を **`(a)`** で確定し、**保留**(範囲外: ROS `/Laser_map` パブリッシュ経路のみ、`pointlio_offline` は書かない)
-4. **着手ゲートの通過判定とプラン承認**: 上記 1〜3 を反映したうえで iVox の範囲を着手可とし、[ivox.md](../../agents/plans/ivox.md) を承認済みとしてよいか。
+2026-12-29、人の判断で以下 1〜4 をすべて承認・確定した:
+
+1. **iVox の `(a, r)` 付録登録**: 承認。`51b61c2` で [metrics-preregistration.md](../metrics-preregistration.md) 付録へ登録し(J1・J7 注記を含む)、[ivox-tolerance-proposal.md](../ivox-tolerance-proposal.md) を承認済みとした。
+2. **`golden/ivox/` の正式書き出し**: 承認。`e62e05e` で `PLIVXG01` v1(5 ファイル、合計 127,906 B)をリポジトリ内 `golden/ivox/` へ書き出し、`README.md`・`SHA256SUMS`・`docs/README.md` 3 節・`agents/commands.md` 更新とともに専用コミットとした。`run_ivox_golden.sh check` および本注入確認(`~/data/slamrun-runs/ivox-injections-20261229`)も全 8 モード通過。
+3. **台帳仮説 2 件の正式分類・決定**: 承認。BL-021 を分類 `(b)`・仕様として固定、BL-026 を分類 `(a)`・範囲外保留として [bug-ledger.md](../bug-ledger.md) に反映済み。
+4. **着手ゲートの通過判定とプラン承認**: 承認。iVox の範囲を着手可とし、[ivox.md](../../agents/plans/ivox.md) および [ivox-definition.md](../ivox-definition.md) を承認済みとした。
 
 ## 6. 台帳の滞留と持ち越した未検証事項
 
@@ -123,4 +124,4 @@ iVox に関わる仮説 2 件(起票日 2026-11-01 から 2026-12-29 で 58 日)
 
 ## 8. 判定
 
-判定待ち。
+2026-12-29、人の判定: 5 節の 1〜4 をすべて承認し、**iVox の範囲の着手ゲートを通過**。`51b61c2` で `(a, r)` を登録、`e62e05e` で `golden/ivox/` を正式書き出しし本注入確認(`~/data/slamrun-runs/ivox-injections-20261229`)を通過、台帳の仮説 2 件(BL-021・BL-026)を確定反映し、[ivox.md](../../agents/plans/ivox.md) を承認済みとした。

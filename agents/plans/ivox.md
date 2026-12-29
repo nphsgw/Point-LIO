@@ -1,6 +1,6 @@
 # プラン: iVox(IVox・pointBodyToWorld・S3c・S8)
 
-状態: 草案(着手ゲート [2026-12-29-ivox-start.md](../../docs/gates/2026-12-29-ivox-start.md) の承認待ち)
+状態: 承認済み(2026-12-29、着手ゲート [2026-12-29-ivox-start.md](../../docs/gates/2026-12-29-ivox-start.md) 通過)
 元資料: [計画書](../../docs/rust-reimplementation-verification-plan.md) §6・フェーズ3、[iVox の定義](../../docs/ivox-definition.md)、[iVox の基準](../../docs/ivox-tolerance-proposal.md)、[状態の定義](../../docs/state-definition.md)、[内部トレースの仕様](../../docs/trace-format.md)、[台帳](../../docs/bug-ledger.md) BL-010・BL-012・BL-018・BL-021・BL-026・BL-028
 
 ## 1. 概要

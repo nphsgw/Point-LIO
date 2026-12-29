@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-29(C: 前処理完了ゲート通過・完了、フェーズ定義表統一、iVox 着手準備・着手ゲート下書き作成)
+最終更新: 2026-12-29(iVox の着手ゲート通過・(a, r) 登録(`51b61c2`)・`golden/ivox/` 正式書き出しと本注入確認(`e62e05e`)・台帳2件確定・プラン承認を反映)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -24,8 +24,8 @@
 | フェーズ | 状態・根拠 |
 | --- | --- |
 | **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外(持ち越し): 入力生成器・性能計測・MSan(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
-| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み25・再現済み1・仮説8)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
-| **フェーズ2: B の作成とテスト固定** | **進行中**(2/5 範囲で条件1〜5 済: ①数学・②前処理。③iVox は着手ゲート判定待ち [2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md)。④推定器・⑤イベントループは未着手。B のタグ未作成) |
+| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み27・再現済み1・仮説6)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
+| **フェーズ2: B の作成とテスト固定** | **進行中**(3/5 範囲で条件1〜5 済: ①数学・②前処理・③iVox(着手可)。④推定器・⑤イベントループは未着手。B のタグ未作成) |
 | **フェーズ3: Rust 実装(C)** | **進行中**(2/5 範囲完了: ①数学・②前処理 完了、③iVox〜⑤イベントループ 未着手。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **未着手**(C の完成待ち) |
 | **フェーズ5: D(改良 Rust)** | **未着手**(C の完成後) |
@@ -38,7 +38,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 数学と状態の表現 | 済 | 済 | 済 | 済 | 済 | 完了([math-state.md](../agents/plans/math-state.md)) |
 | 前処理 | 済 | 済 | 済 | 済 | 済 | 完了([preprocess.md](../agents/plans/preprocess.md)) |
-| iVox | — | — | 未 | — | 未 | 未着手 |
+| iVox | 済 | 済 | 済 | 済 | 済 | 着手可([ivox.md](../agents/plans/ivox.md)) |
 | 推定器 | — | — | 未 | — | 未 | 未着手 |
 | イベントループ | — | — | 未 | — | 未 | 未着手 |
 
@@ -50,7 +50,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(判定待ち)](gates/2026-12-29-ivox-start.md) |
+| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了)、[2026-12-28 前処理(通過)](gates/2026-12-28-preprocess-complete.md) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
@@ -62,7 +62,7 @@
 
 上から順に優先。状態は1節を見る。
 
-1. iVox の範囲の着手ゲート判定([2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md))後、`pointlio-ivox` の実装へ着手
+1. iVox の範囲(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 実装([ivox.md](../agents/plans/ivox.md) の手順 1〜7)
 2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -71,8 +71,7 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
-- iVox の着手ゲート([2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md): `(a, r)` 登録・`golden/ivox/` 正式書き出し・BL-021/BL-026 の分類と決定・プラン承認)
-- 台帳の仮説 8 件(うち BL-021・BL-026 は上の iVox 着手ゲートで判定待ち)・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
+- 台帳の仮説 6 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
 
@@ -192,7 +191,7 @@ flowchart TD
 | 2026-11-30 | B のトレース実装の手順11(S2a〜S3c の再実行) | [独立再レビューの記録](../agents/records/trace-b.md#手順11の独立再レビュー2026-11-30) |
 | 2026-12-01〜09 | B のトレース実装の手順12〜17完了(S0〜S9 再実行、J1〜J5 照合・注入、最終検証・回帰確認) | `e3c2c4b`・`5f1f9a0`・`c78bfe1`・`bf8afe6`・[手順17の実施記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09) |
 | 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、監査の要判断 4 件確定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、ROS 経路 TSan で Point-LIO 内データ競合 0 件(`avia` 130・`ouster` 101 姿勢、全フレーム未到達。BL-034・外部ライブラリ除く))。前処理: `(a, r)` 登録(`d2471f1`)、`golden/preprocess/` 正式書き出しと本注入確認(`f196e5e`)、台帳5件確定、着手ゲート通過。C: 前処理(`pointlio-preprocess`)を実装(`4b77f1e`) | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4`、`d2471f1`、`f196e5e`・[2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md)、`4b77f1e` |
-| 2026-12-29 | C: 前処理(`pointlio-preprocess`)の完了ゲート通過(独立レビュー必須 0 件・文書監査 J1〜J8・N1〜N12 反映)。事前登録の実行機 CPU 比較境界・表記を更新(`e4592ca`)、台帳 BL-005 を `分類済み` 統一・BL-024 の C 停止方針を反映 | `e4592ca`・[2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) |
+| 2026-12-29 | C: 前処理(`pointlio-preprocess`)の完了ゲート通過(独立レビュー必須 0 件・文書監査 J1〜J8・N1〜N12 反映)。事前登録の実行機 CPU 比較境界・表記を更新(`e4592ca`)、台帳 BL-005 を `分類済み` 統一・BL-024 の C 停止方針を反映。iVox: 独立レビュー・文書監査・R3 再レビューと L1/L2 補強(`f9870b3`)、`(a, r)` 登録(`51b61c2`)、`golden/ivox/` 正式書き出しと本注入確認(`e62e05e`)、台帳 BL-021/BL-026 確定、着手ゲート通過・プラン承認 | `e4592ca`・[2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md)、`f9870b3`・`51b61c2`・`e62e05e`・[2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) |
 
 ## 5. 更新・点検・ゲートの手順
 

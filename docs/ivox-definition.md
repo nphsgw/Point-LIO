@@ -1,6 +1,6 @@
 # iVox の定義(IVox・pointBodyToWorld・S3c・S8)
 
-状態: 草案(着手ゲート [2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) の判定待ち)
+状態: 承認済み(2026-12-29、着手ゲート [2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) 通過)
 
 計画書 §6 の条件1(モード、座標系、単位、入出力、分岐、浮動小数点の演算形)のうち、iVox の範囲に関する仕様文書。モード・座標系(`W`/`I`/`L`)・状態の定義は [state-definition.md](state-definition.md) に従う。対象は B(`3b06a83`)の実装。前処理の定義([preprocess-definition.md](preprocess-definition.md))で委譲していた S3c(初期地図構築)と、地図本体(`IVox`)・座標変換(`pointBodyToWorld`)・S8(増分地図更新 `MapIncremental`)をここで定義する。
 
