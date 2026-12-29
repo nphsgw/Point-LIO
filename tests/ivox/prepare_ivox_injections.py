@@ -159,14 +159,22 @@ def main() -> int:
         gold,
         "/* IVOX_PERTURB_KNN */",
         "if (is_perturb()) {\n"
-        "                if (!dists.empty()) {\n"
-        "                    size_t best = 0;\n"
-        "                    for (size_t i = 1; i < dists.size(); ++i)\n"
-        "                        if (std::abs(dists[i]) > std::abs(dists[best])) best = i;\n"
-        "                    dists[best] = bump_f64_1e9(dists[best]);\n"
-        "                } else if (std::isfinite(outside_min)) {\n"
-        "                    outside_min = bump_f64_1e9(outside_min);\n"
+        "                double best_abs = -1.0; int kind = 0; size_t best_i = 0;\n"
+        "                for (size_t i = 0; i < dists.size(); ++i) {\n"
+        "                    const double a = std::abs(dists[i]);\n"
+        "                    if (a > best_abs) { best_abs = a; kind = 1; best_i = i; }\n"
         "                }\n"
+        "                if (next.node != nullptr) {\n"
+        "                    const double a = std::abs(next.dist);\n"
+        "                    if (a > best_abs) { best_abs = a; kind = 2; }\n"
+        "                }\n"
+        "                if (outside_min != std::numeric_limits<double>::infinity()) {\n"
+        "                    const double a = std::abs(outside_min);\n"
+        "                    if (a > best_abs) { best_abs = a; kind = 3; }\n"
+        "                }\n"
+        "                if (kind == 1) dists[best_i] = bump_f64_1e9(dists[best_i]);\n"
+        "                else if (kind == 2) next.dist = bump_f64_1e9(next.dist);\n"
+        "                else if (kind == 3) outside_min = bump_f64_1e9(outside_min);\n"
         "            }",
         "perturb knn",
     )

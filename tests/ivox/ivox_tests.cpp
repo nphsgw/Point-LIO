@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <random>
@@ -32,6 +33,37 @@ PointType make_pt(float x, float y, float z, float intensity = 0.0f) {
     p.z = z;
     p.intensity = intensity;
     return p;
+}
+
+uint32_t f32_bits(float v) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
+
+uint64_t f64_bits(double v) {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
+
+void push_le_u32(std::vector<uint8_t>& buf, uint32_t v) {
+    for (int i = 0; i < 4; ++i) buf.push_back(static_cast<uint8_t>((v >> (i * 8)) & 0xffu));
+}
+
+void push_le_i32(std::vector<uint8_t>& buf, int32_t v) {
+    uint32_t u = 0;
+    std::memcpy(&u, &v, sizeof(u));
+    push_le_u32(buf, u);
+}
+
+void push_cell_le(std::vector<uint8_t>& buf, int32_t kx, int32_t ky, int32_t kz,
+                  const std::vector<uint32_t>& pids) {
+    push_le_i32(buf, kx);
+    push_le_i32(buf, ky);
+    push_le_i32(buf, kz);
+    push_le_u32(buf, static_cast<uint32_t>(pids.size()));
+    for (uint32_t pid : pids) push_le_u32(buf, pid);
 }
 
 class NoopOutput : public MappingOutput {
@@ -130,11 +162,16 @@ TEST(IVoxL1, Pos2GridFloorAndNegativeCoordinates) {
     opt3.resolution_ = 0.3f;
     IVoxType ivox3(opt3);
     const float inv3 = static_cast<float>(1.0 / static_cast<double>(0.3f));
-    for (float v : {-1.5f, -0.3f, -0.0001f, 0.0f, 0.3f, 0.9f, 3.0f}) {
+    for (float v : {-1.5f, -0.3f, -0.0001f, 0.0f, 0.3f, 0.9f, 3.0f, 4.5f}) {
         const KeyType got = ivox3.Pos2Grid(Eigen::Vector3f(v, v, v));
         const int expected = static_cast<int>(std::floor(v * inv3));
         EXPECT_EQ(got, KeyType(expected, expected, expected));
     }
+    // Verify 4.5f separates pt * inv_resolution_ (15) from f32 pt / 0.3f (14).
+    const int grid_mul = static_cast<int>(std::floor(4.5f * inv3));
+    const int grid_f32_div = static_cast<int>(std::floor(4.5f / 0.3f));
+    ASSERT_NE(grid_mul, grid_f32_div);
+    EXPECT_EQ(ivox3.Pos2Grid(Eigen::Vector3f(4.5f, 0.0f, 0.0f))[0], grid_mul);
 }
 
 TEST(IVoxL1, AddPointsLruReaccessAndCapacityBoundary) {
@@ -203,9 +240,21 @@ TEST(IVoxL1, HashMapDependsOnLruOrderAndPids) {
     c.AddPoints({make_pt(0.1f, 0.0f, 0.0f), make_pt(1.1f, 0.0f, 0.0f)});
     EXPECT_EQ(trace::hash_map(a), trace::hash_map(c));
 
+    // Verify exact little-endian serialization: MRU (1,0,0) [pid 1], then LRU (0,0,0) [pid 0].
+    std::vector<uint8_t> raw_before;
+    push_cell_le(raw_before, 1, 0, 0, {1u});
+    push_cell_le(raw_before, 0, 0, 0, {0u});
     const uint64_t h_before = trace::hash_map(a);
+    EXPECT_EQ(h_before, trace::xxhash64(raw_before.data(), raw_before.size()));
+
+    // Re-insert into non-front cell (0,0,0): splice moves (0,0,0) to MRU front with pids [0, 2].
     a.AddPoints({make_pt(0.2f, 0.0f, 0.0f)});
-    EXPECT_NE(trace::hash_map(a), h_before);
+    std::vector<uint8_t> raw_after;
+    push_cell_le(raw_after, 0, 0, 0, {0u, 2u});
+    push_cell_le(raw_after, 1, 0, 0, {1u});
+    const uint64_t h_after = trace::hash_map(a);
+    EXPECT_NE(h_after, h_before);
+    EXPECT_EQ(h_after, trace::xxhash64(raw_after.data(), raw_after.size()));
 }
 
 TEST(IVoxL1, GetClosestPointMatchesBruteForceAllNearbyTypes) {
@@ -287,26 +336,88 @@ TEST(IVoxL1, GetClosestPointMatchesBruteForceAllNearbyTypes) {
             ASSERT_EQ(dists.size(), expected_k);
             for (size_t i = 0; i < expected_k; ++i) {
                 EXPECT_EQ(pids[i], ref[i].pid);
-                EXPECT_DOUBLE_EQ(dists[i], ref[i].d);
-                EXPECT_FLOAT_EQ(out[i].x, ref[i].pt.x);
-                EXPECT_FLOAT_EQ(out[i].y, ref[i].pt.y);
-                EXPECT_FLOAT_EQ(out[i].z, ref[i].pt.z);
-                EXPECT_FLOAT_EQ(out[i].intensity, ref[i].pt.intensity);
+                EXPECT_EQ(f64_bits(dists[i]), f64_bits(ref[i].d));
+                EXPECT_EQ(f32_bits(out[i].x), f32_bits(ref[i].pt.x));
+                EXPECT_EQ(f32_bits(out[i].y), f32_bits(ref[i].pt.y));
+                EXPECT_EQ(f32_bits(out[i].z), f32_bits(ref[i].pt.z));
+                EXPECT_EQ(f32_bits(out[i].intensity), f32_bits(ref[i].pt.intensity));
             }
             if (ref.size() > 5u) {
                 ASSERT_NE(next.node, nullptr);
                 EXPECT_EQ(next.pid, ref[5].pid);
-                EXPECT_DOUBLE_EQ(next.dist, ref[5].d);
+                EXPECT_EQ(f64_bits(next.dist), f64_bits(ref[5].d));
             } else {
                 EXPECT_EQ(next.node, nullptr);
             }
-            if (std::isinf(ref_outside)) {
-                EXPECT_TRUE(std::isinf(outside_min));
+            if (ref_outside == std::numeric_limits<double>::infinity()) {
+                EXPECT_EQ(outside_min, std::numeric_limits<double>::infinity());
             } else {
-                EXPECT_DOUBLE_EQ(outside_min, ref_outside);
+                EXPECT_EQ(f64_bits(outside_min), f64_bits(ref_outside));
             }
         }
     }
+}
+
+TEST(IVoxL1, GetClosestPointSingleCellTruncatesToKPlusOne) {
+    IVoxType::Options opt;
+    opt.resolution_ = 10.0f;
+    opt.nearby_type_ = IVoxType::NearbyType::CENTER;
+    opt.capacity_ = 100;
+    IVoxType ivox(opt);
+
+    // 9 points all inside cell (0, 0, 0) with ties at d=1.0 and d=0.25.
+    PointVector pts = {
+        make_pt(1.0f, 0.0f, 0.0f),   // pid 0, d = 1.0
+        make_pt(0.5f, 0.0f, 0.0f),   // pid 1, d = 0.25
+        make_pt(2.0f, 0.0f, 0.0f),   // pid 2, d = 4.0
+        make_pt(0.25f, 0.0f, 0.0f),  // pid 3, d = 0.0625
+        make_pt(0.0f, 0.5f, 0.0f),   // pid 4, d = 0.25 (all positive coords stay in cell (0,0,0))
+        make_pt(0.0f, 1.0f, 0.0f),   // pid 5, d = 1.0
+        make_pt(0.0f, 0.0f, 0.5f),   // pid 6, d = 0.25
+        make_pt(0.0f, 0.0f, 0.25f),  // pid 7, d = 0.0625
+        make_pt(0.0f, 0.0f, 1.0f),   // pid 8, d = 1.0
+    };
+    ivox.AddPoints(pts);
+
+    PointVector out;
+    IVoxType::DistPoint next;
+    std::vector<uint32_t> pids;
+    std::vector<double> dists;
+    double outside_min = 0.0;
+    const bool found = ivox.GetClosestPoint(make_pt(0.0f, 0.0f, 0.0f), out, 5, 5.0, &next, &pids, &dists, &outside_min);
+    ASSERT_TRUE(found);
+    EXPECT_EQ(pids, (std::vector<uint32_t>{3u, 7u, 1u, 4u, 6u}));
+    ASSERT_NE(next.node, nullptr);
+    EXPECT_EQ(next.pid, 0u);
+    EXPECT_EQ(f64_bits(next.dist), f64_bits(1.0));
+    EXPECT_EQ(outside_min, std::numeric_limits<double>::infinity());
+}
+
+TEST(IVoxL1, Distance2IsRightAssociativeBitExact) {
+    IVoxType::Options opt;
+    opt.resolution_ = 8192.0f;
+    opt.nearby_type_ = IVoxType::NearbyType::CENTER;
+    opt.capacity_ = 100;
+    IVoxType ivox(opt);
+
+    // dx*dx = 2^24 (16777216.0f), dy*dy = 1.0f, dz*dz = 1.0f.
+    // Right-associative: 2^24 + (1.0f + 1.0f) = 16777218.0f
+    // Left-associative:  (2^24 + 1.0f) + 1.0f = 16777216.0f
+    ivox.AddPoints({make_pt(4096.0f, 1.0f, 1.0f, 1.0f)});
+    PointVector out;
+    IVoxType::DistPoint next;
+    std::vector<uint32_t> pids;
+    std::vector<double> dists;
+    double outside_min = 0.0;
+    const bool found =
+        ivox.GetClosestPoint(make_pt(0.0f, 0.0f, 0.0f), out, 5, 5000.0, &next, &pids, &dists, &outside_min);
+    ASSERT_TRUE(found);
+    ASSERT_EQ(dists.size(), 1u);
+    const float dx2 = 4096.0f * 4096.0f;
+    const float left_assoc = (dx2 + 1.0f) + 1.0f;
+    const float right_assoc = dx2 + (1.0f + 1.0f);
+    ASSERT_NE(f32_bits(left_assoc), f32_bits(right_assoc));
+    EXPECT_EQ(f64_bits(dists[0]), f64_bits(static_cast<double>(right_assoc)));
 }
 
 TEST(IVoxL1, GetClosestPointMaxRangeStrictLessBoundary) {
@@ -359,6 +470,54 @@ TEST(IVoxL1, PointBodyToWorldRigidTransformAndIntensity) {
     EXPECT_FLOAT_EQ(po.z, static_cast<float>(32.3));
     EXPECT_FLOAT_EQ(po.intensity, 42.5f);
     EXPECT_FLOAT_EQ(po.curvature, 123.0f);
+}
+
+TEST(IVoxL1, PointBodyToWorldF64PrecisionAndRowAssociationBitExact) {
+    ScopedGlobals guard;
+    extrinsic_est_en = false;
+    use_imu_as_input = false;
+    Lidar_T_wrt_IMU = V3D::Zero();
+    kf_output.x_.pos = V3D::Zero();
+
+    // 2^55: lower ULP is 4.0, so (-M) + 1.0 == -M while (M + (-M)) + 1.0 == 1.0.
+    constexpr double M = 36028797018963968.0;
+    M3D r_assoc;
+    r_assoc << M, -M, 1.0,
+               M, -M, 1.0,
+               M, -M, 1.0;
+    const PointType pi = make_pt(1.0f, 1.0f, 1.0f, 7.5f);
+
+    // Case A: outer product (kf_output.x_.rot * p_imu) -> rows 0,1 left-assoc (1.0f), row 2 right-assoc (0.0f).
+    kf_output.x_.rot = r_assoc;
+    Lidar_R_wrt_IMU = M3D::Identity();
+    PointType po{};
+    pointBodyToWorld(&pi, &po);
+    EXPECT_EQ(f32_bits(po.x), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.y), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.z), f32_bits(0.0f));
+
+    // Case B: inner product (Lidar_R_wrt_IMU * p_body) -> rows 0,1 left-assoc (1.0f), row 2 right-assoc (0.0f).
+    kf_output.x_.rot = M3D::Identity();
+    Lidar_R_wrt_IMU = r_assoc;
+    po = PointType{};
+    pointBodyToWorld(&pi, &po);
+    EXPECT_EQ(f32_bits(po.x), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.y), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.z), f32_bits(0.0f));
+
+    // Case C: f64 precision vs f32 degradation (2^25 loses 1.0 in f32, exact in f64 for all 3 rows).
+    constexpr double M32 = 33554432.0;
+    M3D r_f64;
+    r_f64 << M32, -M32, 1.0,
+             M32, -M32, 1.0,
+             M32, -M32, 1.0;
+    kf_output.x_.rot = r_f64;
+    Lidar_R_wrt_IMU = M3D::Identity();
+    po = PointType{};
+    pointBodyToWorld(&pi, &po);
+    EXPECT_EQ(f32_bits(po.x), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.y), f32_bits(1.0f));
+    EXPECT_EQ(f32_bits(po.z), f32_bits(1.0f));
 }
 
 TEST(IVoxL1, S3cInitMapAccumulatesAcrossFramesThenBuildsAndResets) {

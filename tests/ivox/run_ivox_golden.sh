@@ -6,7 +6,7 @@ set -euo pipefail
 
 mode=${1:?check|write}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-golden=${2:-$repo/golden/ivox}
+golden=$(realpath -m "${2:-$repo/golden/ivox}")
 latest_id=$(docker image inspect --format '{{.Id}}' point-lio-noetic:latest)
 pinned_id=$(docker image inspect --format '{{.Id}}' point-lio-noetic:pinned)
 if [ "$latest_id" != "$pinned_id" ]; then

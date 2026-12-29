@@ -5,32 +5,32 @@
 L2 は前処理と同様に次の 2 つを併用する:
 
 - 部品ゴールデン出力(`golden/ivox/`、5 部品。正式書き出しは人の承認後)
-- 既存の B 完全トレース(開発用 2 本の S3c・S7 近傍探索・S8 段階)
+- 既存の B 完全トレース(開発用 2 本の S3c・S7 近傍・S8 段階)
 
 ## 1. 前提
 
 - C は B と同じ Docker イメージ(`point-lio-noetic:pinned` 派生の `point-lio-rust`)でビルド・実行し、FMA・`-ffast-math`・`target-cpu` を指定しない。
-- C は B と同じ式・同じ演算順・同じ型(`f32` / `f64`)・同じ分岐・同じ閾値を使う(`Pos2Grid` は `inv_resolution_ = float(1.0 / double(res))` の乗算、`MapIncremental` は `float(filter_size_map_min)` の実除算、`distance2` は右結合 `dx*dx + (dy*dy + dz*dz)` の `f64` 昇格、`pointBodyToWorld` は Eigen 3.3.7 V0 積和順(行 0・1 左結合、行 2 右結合、`pointlio-math::Mat3::mul_vec` 同一)ののち `f32` キャスト。いずれも固定イメージで実測確認済み)。
+- C は B と同じ式・同じ演算順・同じ型(`f32` / `f64`)・同じ分岐・同じ閾値を使う(`Pos2Grid` は `inv_resolution_ = float(1.0 / double(res))` の乗算、`MapIncremental` は `float(filter_size_map_min)` の実除算、`distance2` は右結合 `dx*dx + (dy*dy + dz*dz)` の `f64` 昇格、`pointBodyToWorld` は Eigen 3.3.7 V0 積和順(行 0・1 左結合、行 2 右結合、`rust/pointlio-math/src/linalg.rs` の `mul_vec3` と同じ積和順)ののち `f32` キャスト。いずれも固定イメージで実測確認済み)。
 - 対象部品の出力は、離散契約(`evicted`・`next_pid`・`hash_map`・`pids`・`found`・`has_next`・`has_outside`・`created`・`inserted`)、および固定入力に対する決定的な `f32` 座標・`f64` 2 乗距離(`f32` 由来)で構成される。
 
 ## 2. 上限
 
 [事前登録](metrics-preregistration.md)判定 5 節の固定の摂動は次のとおり。
 
-- `f64` 成分(`distances`, `next_dist`, `outside_min`): 出力のうち `|b|` が最大の成分に相対 `1e-9` を加える(`r < 5e-10` が上限)。
-- `f32` 成分(`x, y, z, intensity`): 出力のうち `|b|` が最大の成分に `4 ulp` を加える(`4 * 2⁻²³ ≈ 4.77e-7` 相対以下)。
-- 離散項目・ハッシュ・NaN/Inf は完全一致(非有限は終了コード 2 / 発散)。
+- `f64` 成分(`distances`、`next_dist`、`outside_min`): 出力のうち `|b|` が最大の成分に相対 `1e-9` を加える(`r < 5e-10` が上限)。
+- `f32` 成分: 固定摂動(`perturb`)の対象は出力世界座標 `x, y, z` のうち `|b|` が最大の成分に `4 ulp`(`4 * 2⁻²³ ≈ 4.77e-7` 相対以下)とする。`intensity` は直接コピーのビット一致(`a = 0, r = 0`)であり、照合器および契約テストで検証する。
+- 離散項目・ハッシュ・NaN/Inf は完全一致(非有限は終了コード 2 / 発散)。条件付き項目(`has_next == false` の `next_*`、`has_outside == false` の `outside_min`、`created == false` の S3c 地図項目)はフラグ真のときのみ比較し、番兵 `+∞` 以外の非有限(`NaN`・`-∞`)は終了コード 2 とする。
 
 ## 3. 案
 
 | 部品 / 段階 | 対象項目 | a | r | 例外の幅 | 例外の上限 | 根拠 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ivox_add_lru` | `evicted`(セル座標・点数)、`next_pid`、`num_grids`、`num_points`、`hash_map` | — | 完全一致 | 例外なし | 0 | 固定 `f32` 点入力に対する `Pos2Grid`・LRU・退避(`>= capacity`)・`xxHash64` 要約はすべて離散契約。同じ `inv_resolution_` と `floorf` で決定的に一致する |
-| `ivox_knn` / S7 近傍(B 入力) | 部品ゴールデン: `found`, `n_near`, `pids`, `has_next`, `next_pid`, `has_outside` / トレース S7: `pids`, `has_next`, `has_outside` | — | 完全一致 | 例外なし | 0 | BL-010・BL-012 により `(dist, pid)` 全順序が確定済み。固定 `f32` 問い合わせ点では完全一致する(推定器との結合時の閾値例外は推定器の範囲で別途登録する) |
-| `ivox_knn` | 近傍点の `x, y, z, intensity` (`f32`)、`distances`・`next_dist`・`outside_min` (`f64`) | 0 | 0(ビット一致) | 例外なし | 0 | 点座標は挿入点の直接コピー。`distance2` は `f32` の差と右結合 2 乗和(`dx*dx + (dy*dy + dz*dz)`)の `f64` 昇格のみで、同一演算順・FMA なしでビット一致する |
-| `point_body_to_world` / S3c OUT | 世界座標点 `x, y, z, intensity` (`f32`) | 0 | 0(ビット一致) | 例外なし | 0 | `intensity` は直接コピー。`x, y, z` は `pointlio-math::Mat3::mul_vec` と同じ Eigen 3.3.7 V0 準拠の `f64` 3×3 積和(行 0・1 左結合、行 2 右結合、FMA なし)と `f64 → f32` キャストのみで決定的に一致する。`f32` の `4 ulp` 固定摂動を確実に落とす |
-| `s3c_init_map` / S3c OUT | `created`, `first_pid`, `inserted`, `evicted`, `hash_map` | — | 完全一致 | 例外なし | 0 | 離散契約。世界座標点がビット一致すれば `AddPoints` の結果も完全一致する |
-| `s8_map_incremental` / S8 OUT | `inserted`(添字列)、`first_pid`, `evicted`, `hash_map`(および部品ゴールデン固有の `next_pid`) | — | 完全一致 | 例外なし | 0 | B の世界座標点と近傍点列を入力に与える単段比較では、`center` の `f32` 実除算・`floorf` と `fabs(double(dis)) < 0.5 * filter` の演算順を一致させることで離散判定が完全一致する |
+| `ivox_add_lru` | `evicted`(セル座標・点数)、`next_pid`、`num_grids`、`num_points`、`hash_map` | — | 完全一致 | 例外なし | 0 | 固定 `f32` 点入力に対する `Pos2Grid`・LRU・退避(`>= capacity`)・`xxHash64` 要約はすべて離散契約。同じ `inv_resolution_` と `std::floor` で決定的に一致する |
+| `ivox_knn` / S7 近傍(B 入力) | 部品ゴールデン: `found`, `n_near`, `pids`, `has_next`, `next_pid`(`has_next == true` 時), `has_outside` / トレース S7: `pids`, `has_next`, `has_outside` | — | 完全一致 | 例外なし | 0 | BL-010・BL-012 により `(dist, pid)` 全順序が確定済み。固定 `f32` 問い合わせ点では完全一致する(推定器との結合時の閾値例外は推定器の範囲で別途登録する。BL-012 後は事前登録 判定 3 節本文の `nth_element` 由来は発生しない) |
+| `ivox_knn` / トレース S7 近傍 | 近傍点の `x, y, z, intensity` (`f32`)、`distances` (`f64`)、`next_dist` / `next_distance` (`has_next == true` 時, `f64`)、`outside_min` / `outside_distance` (`has_outside == true` 時, 有限値のみ, `f64`) | 0 | 0(ビット一致) | 例外なし | 0 | 点座標は挿入点の直接コピー。`distance2` は `f32` の差と右結合 2 乗和(`dx*dx + (dy*dy + dz*dz)`)の `f64` 昇格のみで、同一演算順・FMA なしでビット一致する。`outside_min` / `outside_distance` の番兵 `+∞` 以外の非有限は終了コード 2 |
+| `point_body_to_world` / `s3c_init_map` / S3c OUT | 世界座標点 `x, y, z, intensity` (`f32`) | 0 | 0(ビット一致) | 例外なし | 0 | `intensity` は直接コピー。`x, y, z` は `rust/pointlio-math/src/linalg.rs` の `mul_vec3` と同じ Eigen 3.3.7 V0 準拠の `f64` 3×3 積和(行 0・1 左結合、行 2 右結合、FMA なし)と `f64 → f32` キャストのみで決定的に一致する。`f32` の `4 ulp` 固定摂動を確実に落とす |
+| `s3c_init_map` / S3c OUT | `created`, および `created == true` 時の `first_pid`, `inserted`, `evicted`, `hash_map` | — | 完全一致 | 例外なし | 0 | 離散契約。世界座標点がビット一致すれば `AddPoints` の結果も完全一致する |
+| `s8_map_incremental` / S8 OUT | `inserted`(添字列)、`first_pid`, `evicted`, `hash_map`(および部品ゴールデン固有の `next_pid`) | — | 完全一致 | 例外なし | 0 | B の世界座標点と近傍点列を入力に与える単段比較では、`center` の `f32` 実除算・`floorf` と `fabs(double(dis)) < 0.5 * filter_size_map_min` の演算順を一致させることで離散判定が完全一致する |
 
 閾値の例外(判定 3 節)と、その件数の上限: **0**(本範囲の部品ゴールデンおよび B の `PQ`/`PW` 入力を直接与える単段トレース再実行における値。推定器結合時の S7・S8 閾値例外は推定器・イベントループの範囲で登録する)。
 

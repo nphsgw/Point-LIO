@@ -129,7 +129,7 @@ M3D rot_axis_angle(const V3D& axis, double angle) {
     return aa.toRotationMatrix();
 }
 
-// Component 1: ivox_add_lru (32 records)
+// Component 1: ivox_add_lru (33 records)
 ComponentFile gen_ivox_add_lru() {
     ComponentFile cf{1u, "ivox_add_lru", {}};
     std::mt19937 rng(1001u);
@@ -138,7 +138,7 @@ ComponentFile gen_ivox_add_lru() {
     const std::vector<float> resolutions = {2.0f, 1.0f, 0.5f, 0.2f};
     const std::vector<uint32_t> capacities = {1u, 2u, 3u, 4u, 6u, 8u, 16u, 100u};
 
-    for (size_t idx = 0; idx < 32; ++idx) {
+    for (size_t idx = 0; idx < 33; ++idx) {
         const float res = resolutions[idx % resolutions.size()];
         const uint32_t cap = capacities[idx % capacities.size()];
         const IVoxType::NearbyType nt = IVoxType::NearbyType::NEARBY6;
@@ -158,6 +158,16 @@ ComponentFile gen_ivox_add_lru() {
                  make_pt(-0.5f, -2.5f, -3.5f, 3.0f), make_pt(-0.001f, -2.0f, -2.001f, 4.0f)},
                 {make_pt(4.5f, 0.5f, 0.5f, 5.0f), make_pt(-6.5f, 0.5f, 0.5f, 6.0f)},
             };
+        } else if (idx == 32) {
+            // Deterministic resolution = 0.3f boundaries:
+            //   4.5f separates pt * float(1.0/double(0.3f)) from f32 pt / 0.3f and f64 div (15 vs 14 vs 14).
+            //   1.5f / 3.0f separate pt * inv_resolution_ from f64 double(pt) / double(0.3f) (5 vs 4, 10 vs 9).
+            batches = {
+                {make_pt(-1.5f, 1.5f, -1.5f, 1.0f), make_pt(-0.9f, 0.9f, -0.9f, 2.0f),
+                 make_pt(-0.3f, 0.3f, -0.3f, 3.0f), make_pt(0.3f, -0.3f, 0.3f, 4.0f)},
+                {make_pt(0.9f, -0.9f, 0.9f, 5.0f), make_pt(1.5f, -1.5f, 1.5f, 6.0f),
+                 make_pt(4.5f, -4.5f, 4.5f, 7.0f), make_pt(3.0f, -3.0f, 3.0f, 8.0f)},
+            };
         } else {
             const size_t n_batches = 2 + (idx % 4);
             for (size_t bi = 0; bi < n_batches; ++bi) {
@@ -174,8 +184,8 @@ ComponentFile gen_ivox_add_lru() {
             }
         }
 
-        const uint32_t eff_cap = (idx == 1) ? 3u : cap;
-        const float eff_res = (idx == 1) ? 2.0f : res;
+        const uint32_t eff_cap = (idx == 1) ? 3u : ((idx == 32) ? 100u : cap);
+        const float eff_res = (idx == 1) ? 2.0f : ((idx == 32) ? 0.3f : res);
 
         Buf in;
         in.f32(eff_res);
@@ -242,7 +252,8 @@ ComponentFile gen_ivox_knn() {
 
     for (size_t idx = 0; idx < 36; ++idx) {
         const IVoxType::NearbyType nt = nts[idx % nts.size()];
-        const float res = (idx % 3 == 0) ? 2.0f : ((idx % 3 == 1) ? 1.0f : 0.5f);
+        // Use res=2.0f for idx==1,2 so explicit boundary points fall inside adjacent nearby cells.
+        const float res = (idx == 1 || idx == 2) ? 2.0f : ((idx % 3 == 0) ? 2.0f : ((idx % 3 == 1) ? 1.0f : 0.5f));
         const uint32_t cap = 10000u;
 
         PointVector pts;
@@ -343,7 +354,7 @@ ComponentFile gen_ivox_knn() {
             out.u8(has_next ? 1u : 0u);
             out.u32(has_next ? next.pid : 0u);
             out.f64(has_next ? next.dist : 0.0);
-            const bool has_outside = std::isfinite(outside_min);
+            const bool has_outside = (outside_min != std::numeric_limits<double>::infinity());
             out.u8(has_outside ? 1u : 0u);
             out.f64(has_outside ? outside_min : 0.0);
         }
@@ -435,6 +446,9 @@ ComponentFile gen_point_body_to_world() {
 }
 
 // Component 4: s3c_init_map (24 records)
+// Harness contract: unlike the live pipeline (which stops calling init_map_frame once init_map==true),
+// every frame in a record calls init_map_frame unconditionally (resetting init_map=false after recording)
+// so that post-build init_feats_world reset and repeated builds (first_pid > 0) are verified.
 ComponentFile gen_s3c_init_map() {
     ComponentFile cf{4u, "s3c_init_map", {}};
     std::mt19937 rng(4004u);
@@ -569,7 +583,7 @@ ComponentFile gen_s3c_init_map() {
     return cf;
 }
 
-// Component 5: s8_map_incremental (32 records)
+// Component 5: s8_map_incremental (33 records)
 ComponentFile gen_s8_map_incremental() {
     ComponentFile cf{5u, "s8_map_incremental", {}};
     std::mt19937 rng(5005u);
@@ -583,11 +597,11 @@ ComponentFile gen_s8_map_incremental() {
 
     const std::vector<double> filters = {0.4, 0.5, 0.3, 1.0};
 
-    for (size_t idx = 0; idx < 32; ++idx) {
+    for (size_t idx = 0; idx < 33; ++idx) {
         const float res = (idx % 2 == 0) ? 2.0f : 1.0f;
         const IVoxType::NearbyType nt = IVoxType::NearbyType::NEARBY6;
         const uint32_t cap = (idx == 1) ? 3u : 1000u;
-        const double fsize = (idx == 0 || idx == 1) ? 1.0 : ((idx == 2) ? 0.3 : filters[idx % filters.size()]);
+        const double fsize = (idx == 0 || idx == 1 || idx == 32) ? 1.0 : ((idx == 2) ? 0.3 : filters[idx % filters.size()]);
 
         PointVector init_pts;
         struct S8Frame {
@@ -644,6 +658,21 @@ ComponentFile gen_s8_map_incremental() {
                 {},
                 {make_pt(4.35f, 0.15f, 0.15f)},
                 {make_pt(0.1f, -0.15f, -0.15f)},
+            };
+            frames.push_back(std::move(fr));
+        } else if (idx == 32) {
+            // All points suppressed (points_to_add empty): next_pid, map, and evicted must remain unchanged.
+            init_pts = {
+                make_pt(0.5f, 0.5f, 0.5f, 0.0f),
+            };
+            S8Frame fr;
+            fr.world = {
+                make_pt(0.25f, 0.25f, 0.25f, 1.0f),
+                make_pt(1.25f, 0.25f, 0.25f, 2.0f),
+            };
+            fr.near = {
+                {make_pt(0.5f, 0.5f, 0.5f)},
+                {make_pt(1.5f, 0.5f, 0.5f)},
             };
             frames.push_back(std::move(fr));
         } else {

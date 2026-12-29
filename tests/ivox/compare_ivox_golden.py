@@ -9,6 +9,8 @@ Exit codes:
   1: at least one record differs beyond tolerance
   2: invalid input, format error, missing file, input mismatch, or non-finite value
 """
+from __future__ import annotations
+
 import argparse
 import math
 from pathlib import Path

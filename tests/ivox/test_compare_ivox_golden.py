@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Contract tests for tests/ivox/compare_ivox_golden.py."""
+from __future__ import annotations
+
 from pathlib import Path
 import struct
 import tempfile

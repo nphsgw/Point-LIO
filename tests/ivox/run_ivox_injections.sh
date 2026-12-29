@@ -25,7 +25,7 @@ mkdir -p "$output/patched"
 python3 -B "$repo/tests/ivox/prepare_ivox_injections.py" "$repo" "$output/patched"
 docker image inspect point-lio-noetic:pinned --format '{{.Id}}' > "$output/image-id.txt"
 git -C "$repo" rev-parse HEAD > "$output/source-commit.txt"
-git -C "$repo" diff --binary > "$output/source-diff.patch"
+git -C "$repo" diff HEAD --binary > "$output/source-diff.patch"
 
 docker run --rm --network none -e OMP_NUM_THREADS=1 -e OWNER="$(id -u):$(id -g)" \
     -v "$repo":/ws/src/point_lio:ro \
@@ -37,6 +37,7 @@ docker run --rm --network none -e OMP_NUM_THREADS=1 -e OWNER="$(id -u):$(id -g)"
     -v "$output/patched/ivox_golden.cpp":/ws/src/point_lio/tests/ivox/ivox_golden.cpp:ro \
     point-lio-noetic:pinned bash -c '
     set -eo pipefail
+    trap '\''chown -R "$OWNER" /results'\'' EXIT
     . /opt/ros/noetic/setup.sh
     . /ws/devel/setup.sh
     cd /ws
@@ -45,7 +46,6 @@ docker run --rm --network none -e OMP_NUM_THREADS=1 -e OWNER="$(id -u):$(id -g)"
         mkdir -p "/results/$mode"
         PL_IVOX_INJECTION="$mode" /ws/devel/lib/point_lio/ivox_golden write "/results/$mode" > "/results/$mode/generate.log"
     done
-    chown -R "$OWNER" /results
   '
 
 python3 -B "$repo/tests/ivox/check_ivox_injections.py" "$baseline" "$output" | tee "$output/comparison.log"
