@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-29(C: 前処理(`pointlio-preprocess`)の完了ゲート通過・完了、文書監査 J1〜J8・N1〜N12 反映、事前登録 CPU 境界更新 `e4592ca`)
+最終更新: 2026-12-29(C: 前処理完了ゲート通過・完了、フェーズ定義表統一、iVox 着手準備・着手ゲート下書き作成)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
 
@@ -25,7 +25,7 @@
 | --- | --- | --- | --- | --- |
 | **フェーズ0: 土台づくり** | 最初に完了させる共通基盤 | 評価データ固定・最終評価データ封印、ROS 非依存ハーネス(T1〜T14)、事前登録(J1〜J6)、A ベースライン(`A-v1`)、再現環境固定、状態定義、B の内部トレース実装。※完了条件外(持ち越し): 入力生成器、性能計測 | ①§6 条件4(A: `5c56e25`・`01673bd`・`440262c`。例外: Livox-SDK 版未固定)、②§6 条件1([state-definition.md](state-definition.md) `ce641f4`)、③§5 トレース完了条件3つ(B: [trace-b.md](../agents/plans/trace-b.md)・[手順17記録](../agents/records/trace-b.md#手順17の最終検証と回帰確認2026-12-09))、④ハーネス T1〜T14 の条件5([harness-injection-validation.md](harness-injection-validation.md)・[ros-free-harness.md](../agents/plans/ros-free-harness.md) §10) | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外: 入力生成器・性能計測は未着手(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
 | **フェーズ1: バグ調査** | フェーズ2・3 と範囲ごとに並行可 | ASan/UBSan/MSan、TSan、`clang-tidy`/`cppcheck`、手動+LLM レビュー、摂動テストで疑いを収集し、台帳で管理・分類する | ①**終了条件**: 手段の表を一通り実行(摂動テストは入力生成器が前提)、②**完了条件**: 台帳の全項目に状態と分類があり、再現済みのものに決定が記録されている(全範囲の §6 条件2) | **進行中**(台帳34件(分類済み25・再現済み1・仮説8)。再現済み決定済み [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
-| **フェーズ2: B の作成とテスト固定** | **5 範囲ごとにフェーズ3と並行** | **5 範囲(①数学→②前処理→③iVox→④推定器→⑤イベントループ)**ごとに、定義文書(条件1)・承認済みバグ修正(1件1コミット)と回帰テスト・L1 テスト・L2 ゴールデン/トレース・注入確認を揃え、全範囲完了後に B のタグを確定する | ①**範囲ごと**: §6 条件2・3・5 と B の条件4(下の「移植の範囲ごと」表)、②**全体**: 全 5 範囲完了と B のタグ確定 | **進行中**(2/5 範囲で条件1〜5 済: ①数学・②前処理。③iVox〜⑤イベントループは未着手。B のタグ未作成) |
+| **フェーズ2: B の作成とテスト固定** | **5 範囲ごとにフェーズ3と並行** | **5 範囲(①数学→②前処理→③iVox→④推定器→⑤イベントループ)**ごとに、定義文書(条件1)・承認済みバグ修正(1件1コミット)と回帰テスト・L1 テスト・L2 ゴールデン/トレース・注入確認を揃え、全範囲完了後に B のタグを確定する | ①**範囲ごと**: §6 条件2・3・5 と B の条件4(下の「移植の範囲ごと」表)、②**全体**: 全 5 範囲完了と B のタグ確定 | **進行中**(2/5 範囲で条件1〜5 済: ①数学・②前処理。③iVox は着手ゲート判定待ち [2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md)。④推定器・⑤イベントループは未着手。B のタグ未作成) |
 | **フェーズ3: Rust 実装(C)** | **5 範囲ごとにフェーズ2と並行**(5条件が揃った範囲から順に実施) | §6 の 5 条件が揃った範囲から順に、**①数学と状態の表現 → ②前処理 → ③iVox → ④推定器 → ⑤イベントループ**を B と同じアルゴリズム・演算順・スレッド構成で Rust 移植する | ①**範囲ごと**: その範囲の L1・L2 通過(完了ゲート)、②**全体(C の完成点)**: 全 5 範囲完了＋開発用データ L3 非劣化＋C の条件4記録＋L3 注入確認 | **進行中**(2/5 範囲完了: ①数学・②前処理 完了、③iVox〜⑤イベントループ 未着手。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **C の完成後**(5 範囲すべて完了後) | C の完成ゲート通過後に**最終評価データの封印を解き**、A→B・B→C について 3 層(L1/L2/L3)・性能・安全性・再現性・実装コストを報告する | A・B・C のすべてで開発用＋最終評価用の 3 層・性能・安全性を測り、再現情報と未検証範囲が報告から辿れること | **未着手**(C の完成待ち) |
 | **フェーズ5: D(改良 Rust)** | **C の完成後** | 並列化・データ構造変更・演算順変更による最適化を行い、C→D の差を報告する(L2 は求めない) | D について C と同じ L1・L3・性能・安全性の測定と再現情報が揃うこと | **未着手**(C の完成後) |
@@ -50,7 +50,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md) |
+| 範囲の着手 | 範囲のプランを作る前 | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(判定待ち)](gates/2026-12-29-ivox-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了)、[2026-12-28 前処理(通過)](gates/2026-12-28-preprocess-complete.md) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
@@ -62,7 +62,7 @@
 
 上から順に優先。状態は1節を見る。
 
-1. iVox の範囲の着手準備(§6 の 5 条件整備・着手ゲート)
+1. iVox の範囲の着手ゲート判定([2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md))後、`pointlio-ivox` の実装へ着手
 2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
 3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -71,6 +71,7 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
+- iVox の着手ゲート([2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md): `(a, r)` 登録・`golden/ivox/` 正式書き出し・BL-021/BL-026 分類・プラン承認)
 - 台帳の仮説 8 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
@@ -129,6 +130,7 @@ flowchart TD
 | [harness-input-format.md](harness-input-format.md) | 仕様 | 入力ファイル(PLIN)の形式 |
 | [state-definition.md](state-definition.md) | 仕様 | 状態・誤差状態・座標系・単位(§6 の条件1) |
 | [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
+| [ivox-definition.md](ivox-definition.md) | 仕様 | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の入出力・演算・LRU/退避・近傍探索の仕様(§6 の条件1) |
 | [trace-format.md](trace-format.md) | 仕様 | 段階ごとの記録の形式(前処理から後の L2) |
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
 | [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
@@ -136,6 +138,7 @@ flowchart TD
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
 | [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |
+| [ivox.md](../agents/plans/ivox.md) | プラン | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 移植の設計・検証・実装順 |
 | [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [records/preprocess.md](../agents/records/preprocess.md) | 実施記録 | 前処理の Rust 実装の手順ごとの実行結果とレビューの経緯 |
@@ -152,11 +155,13 @@ flowchart TD
 | [metrics-preregistration-revision-proposal.md](metrics-preregistration-revision-proposal.md) | 履歴 | J1〜J6 に組み替えた理由 |
 | [math-tolerance-proposal.md](math-tolerance-proposal.md) | 履歴 | 数学の範囲の (a, r) の導出 |
 | [preprocess-tolerance-proposal.md](preprocess-tolerance-proposal.md) | 履歴 | 前処理の範囲の (a, r) の導出と根拠 |
+| [ivox-tolerance-proposal.md](ivox-tolerance-proposal.md) | 履歴(承認待ち案) | iVox の範囲の (a, r) の導出と根拠 |
 | [gates/template.md](gates/template.md) | ひな形 | ゲートの記録を作るとき |
 | [gates/2026-11-01-phase0-exit-phase1-cutoff.md](gates/2026-11-01-phase0-exit-phase1-cutoff.md) | 記録(ゲート) | フェーズ0の終了とフェーズ1の打ち切りの判断材料 |
 | [gates/2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) | 記録(ゲート) | 前処理の範囲の着手の判断材料 |
 | [gates/2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md) | 記録(ゲート) | フェーズ0の終了ゲートの判定記録 |
 | [gates/2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) | 記録(ゲート) | 前処理の範囲の完了ゲートの判断材料 |
+| [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
 | [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code と Codex で共通に使う subagent への依頼書と、改善の記録 |
