@@ -135,6 +135,7 @@ flowchart TD
 | [golden/math/README.md](../golden/math/README.md) | 仕様 | 数学のゴールデン出力の形式・出所・更新の規則 |
 | [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
 | [golden/ivox/README.md](../golden/ivox/README.md) | 仕様 | iVox のゴールデン出力の形式・出所・更新の規則 |
+| [golden/estimator/README.md](../golden/estimator/README.md) | 仕様 | 推定器の部品ゴールデン出力の形式・出所・照合 |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
