@@ -31,22 +31,27 @@ def snapshot():
                 head=git('rev-parse', 'HEAD'), changes=digest.hexdigest())
 
 
-def show_bug(bug):
+def bug_row(bug):
     ledger = ROOT/'docs/bug-ledger.md'
     rows = [(n, row) for n, row in enumerate(ledger.read_text().splitlines(), 1)
             if row.startswith(f'| {bug} |')]
     if not re.fullmatch(r'BL-\d+', bug) or len(rows) != 1:
         sys.exit('expected one matching ID in docs/bug-ledger.md')
     number, row = rows[0]
-    print(f'docs/bug-ledger.md:{number}', row, sep='\n')
+    return f'docs/bug-ledger.md:{number}\n{row}'
 
 
-def show_scope(scope, hub):
-    # Use plan links and the progress table; never maintain a second status list.
+def scope_plan(scope):
     plan = ROOT/'agents/plans'/f'{scope}.md'
     if (not re.fullmatch(r'[a-z0-9_-]+', scope) or scope == 'template'
             or not plan.is_file()):
         sys.exit('unknown scope: use the file stem under agents/plans/')
+    return plan
+
+
+def show_scope(plan, hub):
+    # Use plan links and the progress table; never maintain a second status list.
+    scope = plan.stem
     text = plan.read_text()
     state = next((s for s in text.splitlines() if s.startswith('状態:')), '状態不明')
     print(plan.relative_to(ROOT), state.partition('(')[0][:60])
@@ -88,9 +93,15 @@ def main():
     focus.add_argument('--scope', type=str.casefold, help='plan file stem, e.g. ivox')
     focus.add_argument('--bug', help='exact ledger ID, e.g. BL-021')
     args = parser.parse_args()
-    focused = args.scope is not None or args.bug is not None
-    if focused and args.save:
-        parser.error('choose a focus at start or resume, not when saving')
+    if args.resume:
+        record = json.loads((args.resume/'session.json').read_text())
+        if record['state'] != snapshot() or not 0 <= time.time()-record['saved'] <= 7*86400:
+            sys.exit('stale handoff: reconcile HEAD, branch, worktree, changes and age')
+        if args.scope is None and args.bug is None:
+            args.scope, args.bug = record.get('scope'), record.get('bug')
+    plan = scope_plan(args.scope) if args.scope is not None else None
+    row = bug_row(args.bug) if args.bug is not None else None
+    focused = plan is not None or row is not None
     if args.save:
         dest = args.save.resolve()
         if dest == ROOT or ROOT in dest.parents:
@@ -99,6 +110,8 @@ def main():
         if not note:
             sys.exit('missing handoff note on stdin')
         record = dict(state=snapshot(), saved=time.time(), note=note)
+        if focused:
+            record.update(scope=args.scope, bug=args.bug)
         dest.mkdir(mode=0o700)
         (dest/'session.json').write_text(json.dumps(record, ensure_ascii=False, indent=2))
         return
@@ -121,18 +134,15 @@ def main():
     if not git('branch', '--show-current') or git('rev-list', '--count', 'HEAD..dev') != '0':
         sys.exit('detached or behind dev: verify base before editing')
     hub = ROOT/'docs/README.md'
-    if args.scope is not None:
-        show_scope(args.scope, hub.read_text())
-    elif args.bug is not None:
-        show_bug(args.bug)
+    if plan:
+        show_scope(plan, hub.read_text())
+    elif row:
+        print(row)
     else:
         tasks = hub.read_text().partition('## 2. ')[2].partition('## 3. ')[0] if hub.is_file() else ''
         print(tasks or 'WARN: check docs/README.md section 2 before editing', flush=True)
         subprocess.run([sys.executable, '-B', 'tests/docs/check_workspace.py'], cwd=ROOT, check=True)
     if args.resume:
-        record = json.loads((args.resume/'session.json').read_text())
-        if record['state'] != snapshot() or not 0 <= time.time()-record['saved'] <= 7*86400:
-            sys.exit('stale handoff: reconcile HEAD, branch, worktree, changes and age')
         print(record['note'])
 
 

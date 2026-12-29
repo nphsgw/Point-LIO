@@ -19,17 +19,17 @@ C++14 / ROS1(catkin)/ Eigen3 / PCL 1.8 / OpenMP(任意)。READMEの動作確認�
 
 | パス | 責務 |
 | --- | --- |
-| src/ | C++ 本体(laserMapping, Estimator, IMU_Processing, preprocess, li_initialization)。ROS ノードは laserMapping_node.cpp、ファイル駆動の `pointlio_offline` は offline_main.cpp |
+| src/ | C++ 本体。ROS は laserMapping_node.cpp、ファイル駆動は offline_main.cpp |
 | include/ivox/ | iVox 地図 |
 | include/IKFoM/ | 状態推定(多様体 ESEKF) |
 | config/, launch/ | センサ別設定(avia, horizon, ouster64, velody16) |
 | eval/ | 評価用の実行スクリプト、評価 bag 向けの起動・設定の上書き、正準設定(eval/config/canonical) |
-| tests/ | 検証テスト(harness: T1〜T14、math: 数学 L1・TSan 回帰、preprocess: 前処理 L1・ゴールデン照合・注入確認、ivox: iVox L1・ゴールデン照合・注入確認、trace: トレース J1〜J5・契約テスト、docs: 文書整合・作業状態棚卸し) |
+| tests/ | ハーネス、数学、前処理、iVox、トレース、文書の検証 |
 | docs/ | 計画・仕様 |
 | agents/ | 開発ルール・手順・移植ごとのプラン |
-| rust/ | Rust 実装(C)。Cargo のワークスペースで、範囲ごとに crate を置く。範囲ごとの状態は [docs/README.md](docs/README.md) の1節 |
+| rust/ | Rust 実装(C)。移植範囲ごとに crate を置く Cargo ワークスペース |
 
-bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-input`、実行結果は `~/data/slamrun-runs`(いずれもリポジトリ外。[docs/evaluation-data.md](docs/evaluation-data.md))。ゴールデン出力は golden/(数学と状態の表現は golden/math、前処理は golden/preprocess)。
+bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-input`、実行結果は `~/data/slamrun-runs`(いずれもリポジトリ外。[docs/evaluation-data.md](docs/evaluation-data.md))。ゴールデン出力は golden/。
 
 ## 必要な情報の読み方
 
@@ -53,7 +53,7 @@ bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-
 
 ## ブランチ
 
-- 基準のブランチは `dev`。作業は `dev` から切ったブランチで行い、`dev` へマージする
+- `dev` から作業ブランチを切り、`dev` にマージする
 - マージは手元で行う(GitHub のプルリクエストは使わない)。マージ済みの作業ブランチは消してよい
 - `point-lio-with-grid-map`(fork 元の上流)と `master` にはマージしない
 - `.gitignore` や共通ツールの修正などタスク非依存の変更は作業ブランチに混ぜず、単独で `dev` へすぐ反映する

@@ -18,10 +18,16 @@ python3 -B agents/tools/session_start.py
 
 どの開始方法でも作業場所・基点・hook を確認し、変更があれば `git status --short` で対象を確かめる。スクリプトがない環境でも作業場所と基点を照合する。編集は同じ worktree に同時に1人。調査専用 worktree と独立レビューは[依頼書](subagent-brief.md)の範囲に従う。R3 には診断・引き継ぎを渡さない。
 
-中断時だけ[メモ](session-template.md)を外部の NOTE に用意し、双方から読める新規ディレクトリ HANDOFF に保存する。保存時は作業状態だけを記録する。再開時は `--resume` にも `--scope` または `--bug` を付けられる。
+### セッションを切り替える目安
+
+- 同じ手順の実装・デバッグは続ける。手順完了や調査から実装への移行時に、古い差分・仮説が判断を妨げるなら区切る。試行錯誤が続くときは残る仮説と反証を整理して再開する。使用率が分かれば参考にする。
+- モジュール変更時は新規セッションで正本から始める。独立レビューは毎回新規とし、実装者のメモは渡さない。
+- AI の交代などで未完了の作業を渡すときだけ、[メモ](session-template.md)の必要な項目を外部の NOTE に書く。会話・コード・ログ全文、解決済みの経緯は省き、正本と証拠にはパスと該当箇所で案内する。
+
+HANDOFF は双方から読める新しい外部ディレクトリ。保存時に任意で `--scope` または `--bug` を付けると、再開時に同じ対象を正本から引き直す。対象が未確定なら指定を省く。対象外の下書きや文書検査の失敗は保存を妨げない。再開時に明示した対象を優先する。
 
 ```sh
-python3 -B agents/tools/session_start.py --save "$HANDOFF" < "$NOTE"
+python3 -B agents/tools/session_start.py --save "$HANDOFF" --scope ivox < "$NOTE"
 python3 -B agents/tools/session_start.py --resume "$HANDOFF"
 ```
 
