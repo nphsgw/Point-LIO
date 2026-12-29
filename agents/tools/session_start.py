@@ -36,8 +36,18 @@ def main():
     mode.add_argument('--save', type=Path)
     mode.add_argument('--resume', type=Path)
     args = parser.parse_args()
-    state = snapshot()
-    print(json.dumps(state), flush=True)
+    if args.save:
+        dest = args.save.resolve()
+        if dest == ROOT or ROOT in dest.parents:
+            sys.exit('use a new directory outside the repository')
+        note = sys.stdin.read().strip()
+        if not note:
+            sys.exit('missing handoff note on stdin')
+        record = dict(state=snapshot(), saved=time.time(), note=note)
+        dest.mkdir(mode=0o700)
+        (dest/'session.json').write_text(json.dumps(record, ensure_ascii=False, indent=2))
+        return
+
     print(git('status', '--short', '--branch'), git('worktree', 'list'), sep='\n')
     for ref in ['dev', 'origin/dev', 'origin/HEAD']:
         if subprocess.run(
@@ -48,27 +58,17 @@ def main():
             sys.exit('missing local dev')
     print('hooks:', subprocess.run(['git', 'config', '--get', 'core.hooksPath'],
                                    cwd=ROOT, capture_output=True, text=True).stdout.strip() or 'default')
-    hub = (ROOT/'docs/README.md').read_text()
-    print(hub.split('## 2. ')[1].split('## 3. ')[0], flush=True)
-    for name in ['check_workspace', 'check_docs']:
-        subprocess.run([sys.executable, '-B', 'tests/docs/'+name+'.py'], cwd=ROOT, check=True)
-    if args.save:
-        dest = args.save.resolve()
-        if dest == ROOT or ROOT in dest.parents:
-            sys.exit('use a new directory outside the repository')
-        dest.mkdir(mode=0o700)
-        note = sys.stdin.read().strip()
-        if not note:
-            sys.exit('missing handoff note on stdin')
-        (dest/'session.json').write_text(json.dumps(dict(state=state, saved=time.time(), note=note),
-                                                    ensure_ascii=False, indent=2))
+    hub = ROOT/'docs/README.md'
+    tasks = hub.read_text().partition('## 2. ')[2].partition('## 3. ')[0] if hub.is_file() else ''
+    print(tasks or 'WARN: check docs/README.md section 2 before editing', flush=True)
+    subprocess.run([sys.executable, '-B', 'tests/docs/check_workspace.py'], cwd=ROOT, check=True)
+    if not git('branch', '--show-current') or git('rev-list', '--count', 'HEAD..dev') != '0':
+        sys.exit('detached or behind dev: verify base before editing')
     if args.resume:
         record = json.loads((args.resume/'session.json').read_text())
-        if record['state'] != state or not 0 <= time.time()-record['saved'] <= 7*86400:
+        if record['state'] != snapshot() or not 0 <= time.time()-record['saved'] <= 7*86400:
             sys.exit('stale handoff: reconcile HEAD, branch, worktree, changes and age')
         print(record['note'])
-    if not state['branch'] or git('rev-list', '--count', 'HEAD..dev') != '0':
-        sys.exit('detached or behind dev: verify base before editing')
 
 
 if __name__ == '__main__':

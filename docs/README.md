@@ -163,8 +163,8 @@ flowchart TD
 | [gates/2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) | 記録(ゲート) | 前処理の範囲の完了ゲートの判断材料 |
 | [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
-| [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
-| [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開 |
+| [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Codex CLI の起動・再開と、全ツール共通の実装指示書 |
+| [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開・実装条件・R1〜R4 |
 | [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | 3ツールで共通に使う subagent への依頼書と、改善の記録 |
 | [shared-agent-config.md](../agents/records/shared-agent-config.md) | 記録 | subagent の共通設定で実行した検証と未確認の範囲 |
 
@@ -221,7 +221,7 @@ flowchart TD
 - 範囲の条件・系統・フェーズの状態が変わる作業を終えたら、同じコミットでこの文書の1〜2節と「最終更新」を直す。進捗の更新だけのコミットは作らない
 - 新しい文書を足したら、3節の一覧に種類と読む目的を足す(状態は書かない)。関係が変わるなら図も直す
 - 節目に当たるコミットをしたら4節に足す
-- 文書を変えたコミットの前に、検査スクリプトを走らせる(下)
+- 文書変更時はコミット時に検査する。hook が無効なら直前に手動で実行する(下)
 
 ### 検査スクリプト
 
@@ -240,7 +240,7 @@ flowchart TD
 | D9 | `docs/` の文書の状態行が「実装中」なのに、同じ行のリンク先プランが「完了」になっていない |
 | D10 | 台帳の状態・分類案が定義された値であり、`分類済み`・`再現済み` に決定が書かれ、`仮説` に `B で直す` が入っていない |
 
-`.githooks/pre-commit` は `.md` をステージしたコミットで `check_docs.py` を自動実行する(有効化: `git config core.hooksPath .githooks`)。また、未マージブランチ・長期下書きゲート・滞留仮説の棚卸しには `python3 -B tests/docs/check_workspace.py`(契約テスト `tests/docs/test_check_workspace.py`)を使う。
+`.githooks/pre-commit` は AGENTS.md・docs/・agents/・golden/ の Markdown の変更（削除含む）をステージしたコミットで `check_docs.py` を自動実行する(有効化: `git config core.hooksPath .githooks`)。また、未マージブランチ・長期下書きゲート・滞留仮説の棚卸しには `python3 -B tests/docs/check_workspace.py`(契約テスト `tests/docs/test_check_workspace.py`)を使う。
 
 内容が正しいか(実績どおりか、見通しが妥当か)は検査しない。そこはゲートで人が見る。
 
@@ -277,6 +277,6 @@ Claude Code・Codex・Antigravity のいずれかの `doc-auditor`([共通の定
 3. 選ばれた指摘のうち「要判断でない」ものは依頼元が直す。「要判断」のものは人が決めてから直す
 4. 直したら検査スクリプトを走らせ、人の承認を得てコミットする
 
-監査の対象の既定は、前回の監査から変わった文書(初回は AGENTS.md・この文書・agents/ の手順とルール)。共通の subagent 設定を監査するときは、[設定の配置](../agents/README.md#claude-code-と-codex-の-subagent)にある3ツールの登録と共通の役割本文も読む。
+監査の対象の既定は、前回の監査から変わった文書(初回は AGENTS.md・この文書・agents/ の手順とルール)。共通の subagent 設定を監査するときは、[設定の配置](../agents/README.md#3ツールの-subagent)にある3ツールの登録と共通の役割本文も読む。
 
 表記の規則は前もって作らない。同じ揺れが2回以上指摘されたら、規則にするかを人が決める([ルールを足す条件](../agents/README.md)と同じ)。

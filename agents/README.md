@@ -11,7 +11,7 @@
 | --- | --- |
 | テスト・ゴールデン出力・許容誤差を扱う | [testing.md](rules/testing.md) |
 | C++ を Rust へ移植する、数値の等価性を扱う、unsafe を書く | [rust-port.md](rules/rust-port.md) |
-| B のバグ修正・挙動を変えない改造・Rust 移植を実装する | [codex-handoff.md](codex-handoff.md)(製品名は共通手順の担当に読み替える) |
+| B のバグ修正・挙動を変えない改造・Rust 移植を実装する | [実装の条件とレビュー](handoff/workflow.md#実装を依頼できる条件) |
 | subagent に作業を頼む | [subagent-brief.md](handoff/subagent-brief.md) |
 
 ## ルールを足す・変える
@@ -35,13 +35,17 @@
 5. 実装後、別セッションで差分をレビューする。渡すのは差分と、判定の基準(プラン・ルール)だけで、実装の経緯は渡さない
 6. 完了時にプランの状態・検証結果・未検証の範囲を更新する。範囲の完了のゲートを開き、docs/README.md の1〜2節を同じコミットで直す
 
-## Claude Code と Codex の subagent
+## 3ツールの subagent
 
 Antigravity を含む3ツールで `doc-auditor`・`investigator`・`locator`・`reviewer`・`verifier` を同じ名前で呼べる。共通の作業ルールは `AGENTS.md` にあり、Claude Code は `CLAUDE.md` のリンクから読む。
 
-役割の指示は [`.claude/agents/`](../.claude/agents/) の Markdown 本文に置く。Claude Code は本文を直接読み、Codex の [`.codex/agents/`](../.codex/agents/) と Antigravity の `.agents/agents/` は同じ本文を読むよう指示する。役割の `description` の正本は `.claude/agents/<役割>.md` の YAML ヘッダーとし、変更時は Codex の登録にも同じ文を入れる。
+役割の本文と説明は [`.claude/agents/`](../.claude/agents/) の Markdown だけで編集する。YAML ヘッダーの name と description は各1行。Claude Code は model と tools も使う。次のコマンドで Codex の `.codex/agents/` と Antigravity の `.agents/agents/` を同期する。生成先の5役は上書きされる。引数なしなら検査のみ。
 
-Claude Code は各定義の `model` と `tools` を使う。Codex のモデルと権限は依頼元のセッションの設定に従い、役割ごとの読み書きの範囲は共通の本文と依頼書で指定する。起動と調査専用 worktree の手順は [subagent-brief.md](handoff/subagent-brief.md)、確認した範囲は [設定の検証記録](records/shared-agent-config.md) を見る。
+```sh
+python3 -B tests/docs/check_agent_config.py --sync
+```
+
+Codex のモデルと権限は依頼元のセッションの設定に従い、役割ごとの読み書きの範囲は共通の本文と依頼書で指定する。起動と調査専用 worktree の手順は [subagent-brief.md](handoff/subagent-brief.md)、確認した範囲は [設定の検証記録](records/shared-agent-config.md) を見る。
 
 ## バグ台帳
 

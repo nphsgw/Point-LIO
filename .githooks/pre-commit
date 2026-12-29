@@ -3,7 +3,7 @@
 # Enable with: git config core.hooksPath .githooks
 set -euo pipefail
 
-staged=$(git diff --cached --name-only --diff-filter=ACMR)
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
 [ -z "$staged" ] && exit 0
 
 need_docs_check=0

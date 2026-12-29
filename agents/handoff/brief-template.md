@@ -38,7 +38,6 @@
 | Rust のゴールデン照合 | `rust/run_math_golden.sh /tmp/<新しいディレクトリ>` | 終了0 |
 | C++ の L1 テスト | `tests/math/run_math_tests.sh` | 終了0 |
 | C++ のゴールデン照合 | `tests/math/run_math_golden.sh check` | 終了0 |
-| 文書の検査 | `python3 -B tests/docs/check_docs.py` | 指摘が増えない |
 | 改造の前後の出力の比較 | 【プランの検証の節に書いたコマンド。例: 改造を無効にした実行の出力と基準のバイト一致】 | 【プランの完了条件】 |
 
 Docker が使えずに実行できなかったものは、理由とともに報告し、通過とは書かない。

@@ -1,4 +1,4 @@
-"""Check the full change scope and document consistency before handoff."""
+"""Check the full change scope and agent registrations before handoff."""
 import argparse
 import subprocess
 import sys
@@ -23,7 +23,5 @@ if __name__ == '__main__':
     unexpected = extra(args.base, args.allowed)
     for path in sorted(unexpected):
         print('out of scope:', repr(path))
-    checks = [[sys.executable, '-B', 'tests/docs/'+s+'.py']
-              for s in ['check_docs', 'check_agent_config']]
-    codes = [subprocess.call(c, cwd=ROOT) for c in checks]
-    raise SystemExit(int(bool(unexpected) or any(codes)))
+    status = subprocess.call([sys.executable, '-B', 'tests/docs/check_agent_config.py'], cwd=ROOT)
+    raise SystemExit(int(bool(unexpected or status)))

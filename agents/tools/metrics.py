@@ -1,55 +1,50 @@
-"""Append a completed assignment or compare like-for-like groups."""
+"""Read the existing dispatch log. Unknown measurements do not count as zero."""
 import argparse
-import csv
 from collections import defaultdict
 from pathlib import Path
+import re
 
-FIELDS = 'id task difficulty role tool model first_pass required returns reproduced seconds tokens rework'.split()
+HEADER = '日付 役割 依頼書の行数 所要時間 トークン 範囲外の読み 聞き返し・やり直し'.split()
 
 
-def summarize(rows):
-    groups = defaultdict(list)
-    for row in rows:
-        groups[tuple(row[1:6])].append(row)
-    for key, group in sorted(groups.items()):
-        values = []
-        for col in zip(*group):
-            nums = [int(x) for x in col if x.isdecimal()]
-            values.append(f'{sum(nums)/len(nums):.2f}({len(nums)})' if nums else '-')
-        yield [*key, str(len(group)), *values[6:]]
+def seconds(text):
+    text = text.removeprefix('約').partition('(')[0]
+    if text.isdecimal():
+        return int(text)
+    match = re.fullmatch(r'(?:(\d+)分)?(?:(\d+)秒|(半))?', text)
+    if match and text:
+        minutes, secs, half = match.groups()
+        return 60*int(minutes or 0) + (30 if half else int(secs or 0))
+
+
+def tokens(text):
+    match = re.fullmatch(r'約?([0-9]+(?:\.\d+)?)(万?)', text.replace(',', ''))
+    if match:
+        return float(match[1]) * (10000 if match[2] else 1)
+
+
+def mean(values):
+    known = [v for v in values if v is not None]
+    return f'{sum(known)/len(known):.2f}({len(known)})' if known else '-'
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('log', type=Path)
-    p.add_argument('--add', nargs=len(FIELDS), metavar=tuple(FIELDS))
-    args = p.parse_args()
-    rows = []
-    if args.log.exists():
-        with args.log.open(newline='') as f:
-            reader = csv.reader(f, delimiter='\t')
-            if next(reader, None) != FIELDS:
-                p.error('unexpected header; use a separate metrics file')
-            rows = list(reader)
-    if args.add:
-        row = args.add
-        if any(not x.strip() or '\n' in x or '\t' in x for x in row):
-            p.error('invalid field')
-        if any(r[0] == row[0] for r in rows):
-            p.error('duplicate assignment id')
-        if any(x != '-' and not x.isdecimal() for x in row[6:]):
-            p.error('use nonnegative counts or -')
-        if any(row[i] not in ('0', '1', '-') for i in (6, 12)):
-            p.error('use 0, 1 or - for flags')
-        with args.log.open('a', newline='') as f:
-            writer = csv.writer(f, delimiter='\t')
-            if not f.tell():
-                writer.writerow(FIELDS)
-            writer.writerow(row)
-        rows.append(row)
-    print(*FIELDS[1:6], 'n', *FIELDS[6:], sep='\t')
-    for summary in summarize(rows):
-        print(*summary, sep='\t')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('log', type=Path, nargs='?',
+                        default=Path.home()/'data/slamrun-runs/dispatch-log.tsv')
+    args = parser.parse_args()
+    groups = defaultdict(list)
+    with args.log.open(encoding='utf-8') as f:
+        if f.readline().rstrip('\n').split('\t') != HEADER:
+            parser.error('expected dispatch-log.tsv header')
+        for n, line in enumerate(f, 2):
+            row = line.rstrip('\n').split('\t')
+            if len(row) != len(HEADER):
+                parser.error(f'invalid row {n}')
+            groups[row[1]].append((seconds(row[3]), tokens(row[4])))
+    print('役割', '件数', '平均秒(件数)', '平均トークン(件数)', sep='\t')
+    for role, group in sorted(groups.items()):
+        print(role, len(group), *map(mean, zip(*group)), sep='\t')
 
 
 if __name__ == '__main__':
