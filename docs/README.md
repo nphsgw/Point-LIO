@@ -164,6 +164,7 @@ flowchart TD
 | [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Claude Code がプランとレビュー、Codex が実装を担当するときの手順と指示書(移植と B のバグ修正) |
+| [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開 |
 | [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | Claude Code と Codex で共通に使う subagent への依頼書と、改善の記録 |
 | [shared-agent-config.md](../agents/records/shared-agent-config.md) | 記録 | subagent の共通設定で実行した検証と未確認の範囲 |
 

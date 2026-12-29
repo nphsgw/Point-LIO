@@ -1,4 +1,5 @@
 # Claude Code と Codex の分担
+担当の指定は[共通手順](handoff/workflow.md)を優先する。以下は Claude Code と Codex を選んだ例。
 
 状態: 承認済み(2026-11-18)
 
