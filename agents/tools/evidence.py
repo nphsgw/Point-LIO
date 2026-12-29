@@ -1,9 +1,11 @@
 """Record one command per fresh evidence directory, or verify its checksums."""
 import argparse
+from collections import deque
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from session_start import ROOT, snapshot
@@ -16,6 +18,28 @@ def sums(dest):
             with p.open('rb') as f:
                 rows.append(hashlib.file_digest(f, 'sha256').hexdigest()+'  '+str(p.relative_to(dest)))
     return '\n'.join(rows)+'\n'
+
+
+def show_summary(path, code):
+    """Preview diagnostic lines only. The exit status and saved log are authoritative."""
+    summaries = deque(maxlen=8)
+    failure = []
+    warnings = 0
+    with path.open(errors='replace') as f:
+        while raw := f.readline(4096):
+            line = re.sub(r'\x1b\[[0-9;]*m', '', raw[:512]).strip()
+            line = ''.join(c if c.isprintable() else ' ' for c in line)
+            while raw and not raw.endswith('\n'):
+                raw = f.readline(4096)
+            warnings += bool(re.search(r'\bwarning:', line, re.I))
+            if code and len(failure) < 4 and (failure or re.search(
+                    r'\b(error|fatal|failure|panicked)\b|^FAIL\b|\[ *FAILED *\]|\.\.\. FAILED', line, re.I)):
+                failure.append(line[:240])
+            elif re.match(r'PASS |FAIL |test result:|Ran \d+ tests?|\[ *(?:PASSED|FAILED) *\]|checked \d+ documents', line):
+                summaries.append(line[:200])
+    print(path, f'warning lines={warnings}')
+    for line in (*failure, *summaries):
+        print(line)
 
 
 def main():
@@ -59,6 +83,7 @@ def main():
                                                   after=snapshot()), indent=2))
     (dest/'SHA256SUMS').write_text(sums(dest))
     print(dest, 'exit', code)
+    show_summary(dest/'logs/command.log', code)
     return code if code >= 0 else 128-code
 
 

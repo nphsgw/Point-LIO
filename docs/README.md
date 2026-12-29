@@ -4,7 +4,7 @@
 
 最終更新: 2026-12-29(C: 前処理完了ゲート通過・完了、フェーズ定義表統一、iVox 着手準備・着手ゲート下書き作成)
 
-目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の手順とコマンドは [AGENTS.md](../AGENTS.md)(CLAUDE.md と同じファイル)。
+目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
 ## 1. いまどこか
 
@@ -162,6 +162,7 @@ flowchart TD
 | [gates/2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md) | 記録(ゲート) | フェーズ0の終了ゲートの判定記録 |
 | [gates/2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) | 記録(ゲート) | 前処理の範囲の完了ゲートの判断材料 |
 | [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
+| [commands.md](../agents/commands.md) | 手順 | 操作別のコマンド、実行環境、前提条件、避ける操作 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Codex CLI の起動・再開と、全ツール共通の実装指示書 |
 | [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開・実装条件・R1〜R4 |

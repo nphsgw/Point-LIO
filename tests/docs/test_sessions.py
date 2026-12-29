@@ -151,6 +151,22 @@ class Sessions(unittest.TestCase):
             ledger.write_text(f'| BL-123 | 分類済み | (a) | 内容 | 根拠 | {text} |\n')
             self.assertFalse(approved('fix', 'BL-123', self.root))
 
+    def test_short_output_preserves_evidence(self):
+        env = dict(os.environ, AI_TOOL='test', AI_MODEL='test', AI_ROLE='test')
+        for status in (0, 1):
+            dest = self.root/str(status)
+            quiet = "print('noise' * 5000)"
+            message = ("PASS ivox_add: 0/32 records differ" if not status else
+                       "ERROR: case 7\nexpected: 1\nactual: 2")
+            program = f"{quiet}; print({message!r}); {quiet}; print('test.c: warning: unused'); exit({status})"
+            run = subprocess.run([sys.executable, '-B', TOOLS/'evidence.py', dest,
+                                  sys.executable, '-c', program], env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, status, run.stderr)
+            self.assertIn(message, run.stdout)
+            self.assertIn('warning lines=1', run.stdout)
+            self.assertLess(len(run.stdout), 2000)
+            self.assertEqual((dest/'logs/command.log').read_text().count('noise'), 10000)
+
     def test_record(self):
         dest = self.root/'record'
         cmd = [sys.executable, '-B', str(TOOLS/'evidence.py')]
