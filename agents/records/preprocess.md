@@ -33,7 +33,7 @@
 
 ## 独立レビュー(`Preprocess Diff Reviewer`)と対応
 
-文脈を持たない独立サブエージェントによるレビューで **必須 4 件・推奨 5 件・軽微 4 件** が指摘され、すべて修正した(`4b77f1e`):
+文脈を持たない独立 subagent によるレビューで **必須 4 件・推奨 5 件・軽微 4 件** が指摘され、すべて修正した(`4b77f1e`):
 
 | 区分 | 内容 | 対応 |
 | --- | --- | --- |
@@ -43,7 +43,7 @@
 | 必須 4 | `preprocess_trace_replay.rs` で不正ステージ/種別黙殺、IN/OUT ペア・`frame` 未検査、終端検証不足、S2a/S2b 0 件未検査 | 全ステージ/種別・終端(`kind=3`, `frame=group=NONE`, 末尾余剰 0)・厳密 IN/OUT ペア・全 4 段階件数 `>0`・未完了 IN 残存を検査 |
 | 推奨 1 | `sort_by_time_and_remap` の `NaN` 混在時パニック防止 | `-0.0` を `+0.0` に正規化して `total_cmp` を使い全順序化、回帰テスト追加 |
 | 推奨 2 | `preprocess_trace_replay.rs` の S3a カウント、`writer == 0`、S3b `state_bad`/`cov_bad`、文字列/レコード長残量未検証 | すべて検査を追加(`run_preprocess_trace_replay.sh` にも `writer == 0` 検査を追加) |
-| 推奨 3 | `--stub zero` が S2a で即終了し S2b/S3a/S3b 分岐が到達不能 | `--stub s2a\|s2b\|s3a\|s3b` の段階別指定へ変更 |
+| 推奨 3 | `preprocess_trace_replay.rs` の `--stub zero` が S2a で即終了し S2b/S3a/S3b 分岐が到達不能 | `preprocess_trace_replay.rs` を `--stub s2a\|s2b\|s3a\|s3b`(ラッパ `rust/run_preprocess_trace_replay.sh` では環境変数 `POINTLIO_PREPROCESS_REPLAY_STUB`)の段階別指定へ変更(`run_preprocess_golden.sh` の `POINTLIO_PREPROCESS_STUB=nan\|zero` は変更なし) |
 | 推奨 4 | `run_preprocess_trace_replay.sh` の Python 照合エラー終了コード | `try/except (OSError, ValueError)` で終了 2 に統一 |
 | 推奨 5 | L1 `s3b` 微小角テストの回転軸が X 軸重力と平行 | `g` と直交する軸を選ぶよう修正 |
 | 軽微 1 | `lidar.rs` の `u32` キャスト境界 | `u32::try_from` を追加 |
@@ -60,7 +60,7 @@
 - 実トレース再実行(S2a〜S3b、26 秒で完了):
   - `avia-quick-shack`(`~/data/slamrun-runs/preprocess-replay-avia-20261228-r2`): 終了 0、`s1a_imu=9953 s2a=491 s2b=490 s3a=3 s3b=1` 完全一致、照合器 `s3a_imu_init 0/3`, `s3b_init_attitude 0/1`
   - `ouster-nc-quad-easy`(`~/data/slamrun-runs/preprocess-replay-ouster-20261228-r2`): 終了 0、`s1a_imu=19902 s2a=1991 s2b=1991 s3a=5 s3b=1` 完全一致、照合器 `s3a_imu_init 0/5`, `s3b_init_attitude 0/1`
-- 4 段階リプレイ Red(`avia-quick-shack`、`~/data/slamrun-runs/preprocess-replay-red-*-20261228`):
+- 4 段階リプレイ Red(`avia-quick-shack`、実行コマンド: `POINTLIO_PREPROCESS_REPLAY_STUB=<stage> rust/run_preprocess_trace_replay.sh avia-quick-shack ~/data/slamrun-runs/preprocess-b-trace-avia-20261228 ~/data/slamrun-runs/preprocess-replay-red-<stage>-20261228`):
   - `s2a`: 終了 1(`ERROR: S2a rec=21: mismatch`)
   - `s2b`: 終了 1(`ERROR: S2b OUT frame=2: mismatch`)
   - `s3a`: 終了 1(`FAIL s3a_imu_init: 3/3 records differ`, `PASS s3b_init_attitude: 0/1`)

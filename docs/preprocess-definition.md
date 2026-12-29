@@ -98,8 +98,8 @@ S1a・S1b(受信・同期)はイベントループの範囲、S3c(初期地図)�
 
 - `leaf_size` は `filter_size_surf_min` を `f32` にしたもの、`inv = 1.0f / leaf_size`(`f32`)。
 - 空入力なら空出力(`assignment` は空。台帳 BL-015)。
-- `is_dense` の値によらず、`!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)` の点を最小・最大の計算と添字ループの双方で飛ばす(台帳 BL-031)。
-- 最小・最大(`min_p`, `max_p`)の初期値は `FLT_MAX` と `-FLT_MAX`。有限点が1つもなく `min_p[c] > max_p[c]` になる軸があれば空出力を返す(`assignment` はすべて `0xFFFFFFFF`。台帳 BL-029)。
+- `filter_field_name_` が空の経路(既定)では、`is_dense` の値によらず、`!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)` の点を最小・最大の計算と添字ループの双方で飛ばす(台帳 BL-031)。
+- 最小・最大(`min_p`, `max_p`)の初期値は `FLT_MAX` と `-FLT_MAX`。有限点が1つもなく `min_p[c] > max_p[c]` になる軸があれば空出力を返す(`assignment` はすべて `NONE (0xFFFFFFFF)`。[trace-format.md](trace-format.md) §4.1、台帳 BL-029)。
 - `dx = int64((max_p[0] - min_p[0]) * inv[0]) + 1` 等を計算し、`dx * dy * dz > INT32_MAX` なら入力をそのまま出力にコピーし、各点の割り当てを `0..n-1` にする(その後も `downsample_frame` は `sort_by_time_and_remap` を呼んで時刻ソートと添字写像を行う)。
 - `min_b[c] = int(floor(min_p[c] * inv[c]))`、`max_b[c] = int(floor(max_p[c] * inv[c]))`、`div_b = max_b - min_b + 1`、`divb_mul = (1, div_b[0], div_b[0] * div_b[1])`。
 - 各有限点のボクセル添字:
@@ -112,7 +112,7 @@ S1a・S1b(受信・同期)はイベントループの範囲、S3c(初期地図)�
 
 ### 4.2 時刻ソートと `time_compressing`
 
-- `sort_by_time` / `sort_by_time_and_remap`: `curvature` 昇順(`x.curvature < y.curvature`)の**安定ソート**(台帳 BL-007)。`assignment` はソート後の出力添字へ写し替える(寄与しない点は `0xFFFFFFFF` のまま)。
+- `sort_by_time` / `sort_by_time_and_remap`: `curvature` 昇順(`x.curvature < y.curvature`)の**安定ソート**(台帳 BL-007)。`assignment` はソート後の出力添字へ写し替える(寄与しない点は `NONE (0xFFFFFFFF)` のまま)。
 - `time_compressing`: 入力点数を `points_size`、`j = 0` とし、`i = 0 .. points_size - 2` で `j++`、`points[i + 1].curvature > points[i].curvature` なら `j` を push して `j = 0`。最後に `j + 1` を push する。
   - 出力の要素の総和は、`points_size >= 1` のとき `points_size` に等しい。
   - `points_size == 0` のときは `{1}` を返す(範囲外の呼び出しは BL-017 として停止する)。
@@ -148,7 +148,7 @@ S1a・S1b(受信・同期)はイベントループの範囲、S3c(初期地図)�
 
 ### 6.1 L1 テストで分かった性質
 
-- `Set_init` は `acos(align_cos)` で回転角を求めるため、小角や π 近傍で条件数が `1 / sin(θ)` となり、角度誤差が `~u / sin(θ)` に拡大する。L1 テスト(`tests/preprocess/preprocess_tests.cpp`)では `‖g‖ = 9.81` のとき、`θ = 1.1e-5` で `‖r·t − g‖ = 4.41e-11`、`θ = 2.0e-5` で `8.12e-12` であった(分岐 2 の一般角 50 件は `≤ 1e-13 · ‖g‖`)。
+- `Set_init` は `acos(align_cos)` で回転角を求めるため、小角や π 近傍で条件数が `1 / sin(θ)` となり、角度誤差が `~u / sin(θ)` に拡大する。L1 テスト(`tests/preprocess/preprocess_tests.cpp`)では `‖g‖ = 9.81` の小角ケース(`θ = 1.1e-5`・`2.0e-5`)について `‖r·t − g‖ ≤ 10·u / θ · ‖g‖`(および分岐 2 の一般角 50 件について `≤ 1e-13 · ‖g‖`)を満たすことを検証している。
 
 ## 7. 関連するバグ台帳の項目
 

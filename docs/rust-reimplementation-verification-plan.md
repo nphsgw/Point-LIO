@@ -21,7 +21,7 @@ Point-LIO(本リポジトリ: grid-map付きfork)をRustで再実装したとき
 - 地図はikd-treeではなくiVox(`include/ivox/`)
 - 状態推定はIKFoM(`esekfom.hpp` + MTK。Eigenのテンプレート重め)。範囲内のモード(`use_imu_as_input: false`)では `kf_output` を使う。状態 `state_output` は pos, rot(SO3), offset_R_L_I(SO3), offset_T_L_I, vel, omg, acc, gravity, bg, ba の順で、誤差状態は30次元(`include/common_lib.h`)
 - 出力の姿勢の共分散(`/aft_mapped_to_init`、`odom.bin`)は代入がなく常に0([台帳](bug-ledger.md) BL-004)。状態共分散を見るにはトレース(§5)が要る
-- センサ設定は avia / horizon / ouster64 / velodyne16
+- センサ設定は avia / horizon / ouster64 / velody16
 - テストはハーネスの T1〜T14 のみ(フェーズ0)。部品単位のテストはない
 
 ## 1. 比較の定義(何を主張できるか)
@@ -227,9 +227,9 @@ B 全体の完成は移植の前提にしない。範囲ごとに上の5つを�
 - **IKFoM/MTKの移植が最大の山**。テンプレートで多様体を合成しているため、Rust側は手書きの状態型になる。数学と状態の表現を最初に移すのはこのため
 - 浮動小数点の演算順の違いで差が増幅し、軌跡が分岐する(avia では ATE 0.10 m)。累積の差は合否にせず、段階ごとの比較と品質の非劣化で見る
 - ROS非依存化の改造がA自体の挙動を変えるリスク。T8 で改造前後のビット一致を確認済み(開発用の2本と正準設定の範囲)
-- 事前登録の再改訂: 2026-10-26 の改訂は V0・V1 の結果を見た後だった。今回の案は C と V2〜V4 の結果を見る前に出すが、すでに見た結果を改訂案に明記し、別レビューを経る
+- 事前登録の再改訂: 2026-10-26 の改訂は V0・V1 の結果を見た後だった。改訂当時は C と V2〜V4 の結果を見る前に案を出し、すでに見た結果を改訂案に明記したうえで別レビューを経た
 - 最終評価用のデータを開発中に使うと、合わせ込みを防げなくなる。C の完成まで実行しない
-- 固定した apt の版が配布元から消えると、イメージを作り直せなくなる(黙って別の版にはならず、ビルドが失敗する)。既存のイメージは `point-lio-noetic:2026-10-21` として残す
+- 固定した apt の版が配布元から消えると、イメージを作り直せなくなる(黙って別の版にはならず、ビルドが失敗する)。既存の固定イメージは `point-lio-noetic:pinned`(初期タグ `point-lio-noetic:2026-10-21`)として保持し、作り直さない
 
 ## 決定事項(2026-10-26、人の判断)
 
@@ -264,15 +264,22 @@ B 全体の完成は移植の前提にしない。範囲ごとに上の5つを�
 
 ## 決定事項(2026-12-28、人の判断)
 
-1. **J1(フェーズ0終了)**: フェーズ0の完了条件4項目が揃ったため、フェーズ0終了ゲート([2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))でフェーズ0を正式終了とする。完了条件外の入力生成器・性能計測・MSan は持ち越しとする
-2. **J2(本計画書の古い記述)**: 本計画書の25行(「部品単位のテストはない」)と217行(T10「拡張(トレース待ち)」)は、作成当時の記録として据え置く
-3. **J3([2026-11-01 のゲート](gates/2026-11-01-phase0-exit-phase1-cutoff.md) 5節の未判定4件)**:
+1. **フェーズ0終了(2026-12-28 監査の要判断 1)**: フェーズ0の完了条件4項目が揃ったため、フェーズ0終了ゲート([2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))でフェーズ0を正式終了とする。完了条件外の入力生成器・性能計測・MSan は持ち越しとする
+2. **本計画書の古い記述(同・要判断 2)**: 本計画書の25行(「部品単位のテストはない」)と217行(T10「拡張(トレース待ち)」)は、作成当時の記録として据え置く
+3. **[2026-11-01 のゲート](gates/2026-11-01-phase0-exit-phase1-cutoff.md) 5節の未判定4件(同・要判断 3)**:
    - 5節の1(フェーズ0終了): 上記1のとおり終了とする
    - 5節の3(フェーズ1打ち切り時に未再現の仮説の閉じ方): `(c) 未確認` として確定し、テスト化しない(範囲ごとの §6 条件2 で仕様固定/保留として明示判定する運用と併用する)
    - 5節の4(事前登録の改訂回数): `b626613`(最終地図の定義)は改訂回数に含めず、現行の6回改訂のまま確定する
    - 5節の5(台帳 BL-007・BL-012 の証拠欄): 現状維持(再現記録は決定欄に残したまま)で閉じる
-4. **J4(起票候補8件の採否)**: 再現済みの `SigHandle(int)`(`src/laserMapping.cpp` 53〜58 行。ROS 経路のみ、TSan で async-signal-unsafe / `errno` 破壊を再現)のみ台帳に **BL-034** として起票する(状態: 再現済み、分類案: `(a)`、決定: 保留。分類確定と修正要否は別途)。範囲外・未使用経路の7件は起票見送りとして閉じ、各記録に留める: `disB` 未初期化・`plane_judge` の `two_dis`・`S2_w_expw_` の `return` 欠落・`StatGridPoints` 狭小化([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) §4.3)、`GetClosestPoint` 単点版の `NNPoint` 欠落・`prop_at_freq_of_imu: false` の S4g 記録([trace-b 実施記録](../agents/records/trace-b.md) の手順4・手順5)、`offline_main.cpp` の `cut_frame` 不一致([ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 #4)。なお BL-031 決定欄の `filter_field_name` 経路の起票候補は今回の J4 対象外として据え置く
-5. **前処理の範囲の着手ゲート通過([2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md))**: 前処理の `(a, r)` を事前登録付録へ登録(`d2471f1`)、`golden/preprocess/` を正式書き出し・本注入確認通過(`f196e5e`)、台帳の仮説 5 件(BL-013・BL-020 は仕様固定、BL-017・BL-022・BL-024 は範囲外保留)を分類確定し、`agents/plans/preprocess.md` を承認した(`56af7b7`)
+4. **起票候補8件の採否(同・要判断 4)**: 再現済みの `SigHandle(int)`(`src/laserMapping.cpp` 53〜58 行。ROS 経路のみ、TSan で async-signal-unsafe / `errno` 破壊を再現)のみ台帳に **BL-034** として起票する(状態: 再現済み、分類案: `(a)`、決定: 保留。分類確定と修正要否は別途)。範囲外・未使用経路の7件は起票見送りとして閉じ、各記録に留める: `disB` 未初期化・`plane_judge` の `two_dis`・`S2_w_expw_` の `return` 欠落・`StatGridPoints` 狭小化([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) §4.3)、`GetClosestPoint` 単点版の `NNPoint` 欠落・`prop_at_freq_of_imu: false` の S4g 記録([trace-b 実施記録](../agents/records/trace-b.md) の手順4・手順5)、`offline_main.cpp` の `cut_frame` 不一致([ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 #4)。なお BL-031 決定欄の `filter_field_name` 経路の起票候補は今回の対象外として据え置く
+5. **前処理の範囲の着手ゲート通過**: [2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) 8節を参照
+
+## 決定事項(2026-12-29、人の判断)
+
+1. **前処理の範囲の完了ゲート通過**: [2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) 8節を参照。独立レビュー(必須 0 件)および文書監査(要判断 8 件・非判断 12 件)の結果を反映し、前処理(`pointlio-preprocess`)を完了として次の iVox の範囲へ進む
+2. **事前登録の実行機 CPU と比較境界の更新(`e4592ca`)**: 現機 `AMD Ryzen 9 9900X 12-Core Processor` を [metrics-preregistration.md](metrics-preregistration.md) へ反映し、2026-10 の `AMD Ryzen 7 7700X` での測定とは混ぜず最終比較・変種測定は同一機体で揃える比較境界を明記した(許容誤差規則は不変、改訂回数は 6 回のまま)
+3. **台帳の運用と BL-024**: 範囲外の設定・入力として保留が確定した項目は未実行でも `分類済み` とする運用に統一し(BL-005 を `分類済み` へ変更)、BL-024 の決定欄に C が範囲外エラー(`ZeroMeanAcc`)で停止する方針を反映した([bug-ledger.md](bug-ledger.md))
+4. **[trace-format.md](trace-format.md) の鮮度扱い**: v6 承認(2026-11-01)時点の仕様本文は据え置き、以降の B 修正とトレース B 完了状況は [docs/README.md](README.md)・[bug-ledger.md](bug-ledger.md)・[records/trace-b.md](../agents/records/trace-b.md) を参照する注記のみを付す
 
 ## 次の作業
 

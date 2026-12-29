@@ -1,10 +1,10 @@
-# 前処理の範囲の基準(登録案)
+# 前処理の範囲の基準(登録案・履歴)
 
-状態: **承認済み(2026-12-28、人の判断)**。[事前登録](metrics-preregistration.md)の付録に登録した。本範囲の定義は [preprocess-definition.md](preprocess-definition.md)。
+状態: **承認済み(2026-12-28、人の判断)**。[事前登録](metrics-preregistration.md)の付録に登録した(`d2471f1`)。本仕様は履歴文書であり、以下は提案時点の根拠の記録。本範囲の定義は [preprocess-definition.md](preprocess-definition.md)。
 
 L2 は次の 2 つを併用する(2026-12-22 方針合意):
 
-- 部品ゴールデン出力(`golden/preprocess/`、5 部品。正式書き出しは人の承認後)
+- 部品ゴールデン出力(`golden/preprocess/`、5 部品。承認後 `f196e5e` で正式書き出し済み)
 - 既存の B 完全トレース(開発用 2 本の S2a〜S3b 段階)
 
 ## 1. 前提
@@ -33,7 +33,7 @@ L2 は次の 2 つを併用する(2026-12-22 方針合意):
 | `s2b_downsample` / S2b OUT | `x, y, z, intensity, curvature` (`f32`) | 0 | 0(ビット一致) | 例外なし | 0 | BL-007 によりボクセル内加算順が入力順に固定済み。`CentroidPoint` の `f32` 逐次加算 + `f32(count)` 除算は独立実装(`tests/trace/check_trace_sources.py`)で開発用2本の全処理フレームとビット一致済み。`f32` の `4 ulp` 固定摂動および `curvature` の J3 完全一致要件とも整合 |
 | `s2b_downsample` / S2b OUT | `n_out`, `time_seq`, `voxel_assignment` | — | 完全一致 | 例外なし | 0 | ボクセル割り当ては入力のみで決まるため、事前登録 判定3節により閾値例外の対象外 |
 | `s3a_imu_init` / S3a OUT | `mean_acc`, `mean_gyr` (`V3`, `f64`) | `r·‖b‖`(ベクトルごと) | `64u ≈ 7.1e-15` | 例外なし | 0 | `mean += (cur - mean) / N` の反復(範囲内 ~100〜数百回)。単純な f64 演算で条件数は 1 程度。同じ式・順なら実質ビット一致だが、64u は上限 `5e-10` より 4 桁以上厳しい |
-| `s3a_imu_init` / S3a OUT | `b_first_frame`, `init_iter_num`, `imu_need_init` | — | 完全一致 | 例外なし | 0 | 離散契約 |
+| `s3a_imu_init` / S3a OUT | `b_first_frame_`, `init_iter_num`, `imu_need_init_` | — | 完全一致 | 例外なし | 0 | 離散契約 |
 | `s3b_init_attitude` / S3b OUT | `rot` (`SO3`) | `64u ≈ 7.1e-15` rad(boxminus 接空間の各成分) | 0 | 例外なし | 0 | 事前に `|det(R) − 1| ≤ 1e-12` かつ `max\|RᵀR − I\| ≤ 1e-12` を検証(基準違反は終了 2、候補違反は終了 1)したうえで、事前登録 J4 本文に従い `Log(R_bᵀ·R_c)`(比べる道具側の安定な Log)で比較。`tmp_gravity` 正規化・`hat_grav * tmp_gravity`・`acos`・`Exp(v1, v2, v3)` の 3 次元演算(数学範囲の `so3math_exp3` と同等の 64u)。分岐 1 の `2·a·aᵀ - I` も 3 次元演算 |
 | `s3b_init_attitude` / S3b OUT | `acc` (`V3`, `f64`) | `r·‖b‖` | `64u ≈ 7.1e-15` | 例外なし | 0 | `-rotᵀ * gravity` の 3×3 行列ベクトル積 |
 | `s3b_init_attitude` / S3b OUT | その他の状態成分および `cov` (30×30) | 0 | 0(ビット一致) | 例外なし | 0 | S3b では書き換えない(トレース S3b OUT のみ対象。部品ゴールデンには含めない) |
@@ -51,7 +51,7 @@ C は `pointlio-math` と同じ Eigen 3.3.7 準拠の `dot`・`norm` の和の�
 
 - 開発用 2 本の B 完全トレースに対する `tests/trace/check_trace_sources.py` の照合結果(S2b の重心再構築・S3a の平均再計算がビット一致すること)。
 - 前処理 L1 テスト(`tests/preprocess/preprocess_tests.cpp`)の結果。
-- スクラッチ領域(`/tmp/pointlio-preprocess-prep-*`)で生成した部品ゴールデンと注入確認の結果(ゲート下書き [2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) の 3 節に記録済み)。
+- スクラッチ領域(`/tmp/pointlio-preprocess-prep-*`)で生成した部品ゴールデンと注入確認の結果(着手ゲート [2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) の 3 節に記録済み)。
 - **見ていないもの**: 前処理の Rust 実装(C。未着手)。B の変種(V1〜V4)どうしの本範囲の 1 ステップの差(未測定)。
 
 ## 5. 注入による確認計画

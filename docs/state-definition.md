@@ -148,6 +148,6 @@ L2 のゴールデン出力をビット一致で比べるので、式の形も�
 - 予測の `predict_state`・`prop_cov` の呼び出しの組み合わせと dt の決め方(イベントループの範囲)。
 - 推定器の範囲で追記する定義: LiDAR 観測モデル(`h_model_output`。点・法線・`pd2` を f32 で計算する)、LiDAR 更新の2つの分岐(有効点が30以上か未満か。`esekfom.hpp` 213〜237 行)、`maximum_iter = 1`(反復は1回で、打ち切り条件はない)、IMU 更新の式(飽和した軸の行と列を 0 にする。同 242〜281 行)、6×6 と 30×30 の逆行列、共分散の初期値(`P_init_output`、`src/parameters.cpp` 233〜239 行)と `acc` の初期値(`src/laserMapping.cpp` 483 行)。
 
-## 9. 起票候補(台帳)
+## 9. 関連する台帳項目
 
-- `ImuProcess::Set_init`(`src/IMU_Processing.cpp` 52〜61 行)は、測った重力と設定の重力がちょうど逆向き(`align_norm < 1e-6` かつ `align_cos ≤ 1e-6`)のとき `rot = -Eye3d` を代入する。行列式が −1 で、回転ではない(鏡映)。台帳の BL-009 に起票し、B で直すと決めた(2026-10-30)。
+- `ImuProcess::Set_init`(`src/IMU_Processing.cpp` 52〜61 行)の逆向き重力時の鏡映問題: [bug-ledger.md](bug-ledger.md) BL-009 を参照。
