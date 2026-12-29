@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-29(iVox の完了ゲート通過と推定器の台帳 BL-014・BL-016 の判断を反映)
+最終更新: 2026-12-29(推定器の着手ゲート通過、A の RPE 1 s と性能予備計測、PLIN の摂動試験)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -23,10 +23,10 @@
 
 | フェーズ | 状態・根拠 |
 | --- | --- |
-| **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外(持ち越し): 入力生成器・性能計測・MSan(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
-| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行、摂動テスト未実施 |
-| **フェーズ2: B の作成とテスト固定** | **進行中**(3/5 範囲で条件1〜5 済: ①数学・②前処理・③iVox。④推定器・⑤イベントループは未着手。B のタグ未作成) |
-| **フェーズ3: Rust 実装(C)** | **進行中**(3/5 範囲完了: ①数学・②前処理・③iVox 完了、④推定器・⑤イベントループ 未着手。詳細は下の「移植の範囲ごと」表) |
+| **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外: PLIN の生成・摂動と A の性能予備計測は実施済み。正式性能計測と MSan を持ち越し(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
+| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
+| **フェーズ2: B の作成とテスト固定** | **進行中**(4/5 範囲で条件1〜5 済: ①数学・②前処理・③iVox・④推定器。⑤イベントループは未着手。B のタグ未作成) |
+| **フェーズ3: Rust 実装(C)** | **進行中**(3/5 範囲完了: ①数学・②前処理・③iVox 完了、④推定器は着手可、⑤イベントループは未着手。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **未着手**(C の完成待ち) |
 | **フェーズ5: D(改良 Rust)** | **未着手**(C の完成後) |
 
@@ -39,7 +39,7 @@
 | 数学と状態の表現 | 済 | 済 | 済 | 済 | 済 | 完了([math-state.md](../agents/plans/math-state.md)) |
 | 前処理 | 済 | 済 | 済 | 済 | 済 | 完了([preprocess.md](../agents/plans/preprocess.md)) |
 | iVox | 済 | 済 | 済 | 済 | 済 | 完了([ivox.md](../agents/plans/ivox.md)) |
-| 推定器 | — | — | 未 | — | 未 | 未着手 |
+| 推定器 | 済 | 済 | 済 | 済 | 済 | 着手可([estimator.md](../agents/plans/estimator.md)) |
 | イベントループ | — | — | 未 | — | 未 | 未着手 |
 
 トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
@@ -50,7 +50,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-start.md) |
+| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-start.md)、[2026-12-29 推定器(通過)](gates/2026-12-29-estimator-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了)、[2026-12-28 前処理(通過)](gates/2026-12-28-preprocess-complete.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-complete.md) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
@@ -62,9 +62,9 @@
 
 上から順に優先。状態は1節を見る。
 
-1. 推定器の範囲の着手準備。[範囲定義と着手条件の照合](estimator-definition.md)に沿って不足を埋め、移植プランと着手ゲートを用意する
-2. 性能の計測の仕組み。A の性能と RPE 1 s を測る
-3. 入力の生成器(合成・摂動・ファズ)と、摂動テスト
+1. [推定器の移植プラン](../agents/plans/estimator.md)の手順2へ進み、予測・初期共分散と点数上限を Rust で接続する
+2. 固定クロック環境で A の正式性能計測を行う。[A の RPE 1 s と性能予備計測](a-baseline.md#rpe-1-s-の追試2026-12-29)は記録済み
+3. 計画書の残りの摂動条件を調査する。[IMU の PLIN 摂動 4 種](../agents/records/estimator.md#plin-と-rpe-の試験)は実施済み
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
 ### 人の判断を待っているもの
@@ -123,7 +123,7 @@ flowchart TD
 | 文書 | 種類 | 何のために読むか |
 | --- | --- | --- |
 | [rust-reimplementation-verification-plan.md](rust-reimplementation-verification-plan.md) | 正本 | 目的、比較の定義、評価の3層、§6 の移植を始める条件、フェーズ、決定事項 |
-| [metrics-preregistration.md](metrics-preregistration.md) | 正本 | B→C の合否(J1〜J6)と範囲ごとの (a, r) |
+| [metrics-preregistration.md](metrics-preregistration.md) | 正本 | 評価指標と計算法、B→C の合否(J1〜J6)と範囲ごとの (a, r) |
 | [bug-ledger.md](bug-ledger.md) | 正本 | B に入れる修正と、その決定 |
 | [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、封印した最終評価用データ |
 | [harness-input-format.md](harness-input-format.md) | 仕様 | 入力ファイル(PLIN)の形式 |
@@ -141,10 +141,12 @@ flowchart TD
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
 | [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |
 | [ivox.md](../agents/plans/ivox.md) | プラン | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 移植の設計・検証・実装順 |
+| [estimator.md](../agents/plans/estimator.md) | プラン | 推定器の Rust 移植の設計・検証・実装順 |
 | [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [records/preprocess.md](../agents/records/preprocess.md) | 実施記録 | 前処理の Rust 実装の手順ごとの実行結果とレビューの経緯 |
 | [records/ivox.md](../agents/records/ivox.md) | 実施記録 | iVox の Rust 実装の手順ごとの実行結果とレビューの経緯 |
+| [records/estimator.md](../agents/records/estimator.md) | 実施記録 | 推定器の着手前の B 回帰検証と評価ツールの実行結果 |
 | [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
 | [a-baseline.md](a-baseline.md) | 記録 | A の演算順の変種 V0〜V4 の幅と精度 |
 | [harness-injection-validation.md](harness-injection-validation.md) | 記録 | ハーネスの判定(T1・T3・T4・T11・T13、T10・T12 の未確認分岐)が誤りを検出できること(条件5) |
@@ -166,6 +168,7 @@ flowchart TD
 | [gates/2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md) | 記録(ゲート) | 前処理の範囲の完了ゲートの判断材料 |
 | [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
 | [gates/2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md) | 記録(ゲート) | iVox の範囲の完了ゲートの判断材料 |
+| [gates/2026-12-29-estimator-start.md](gates/2026-12-29-estimator-start.md) | 記録(ゲート) | 推定器の範囲の着手ゲートの判断材料 |
 | [commands.md](../agents/commands.md) | 手順 | 操作別のコマンド、実行環境、前提条件、避ける操作 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Codex CLI の起動・再開と、全ツール共通の実装指示書 |
@@ -197,6 +200,7 @@ flowchart TD
 | 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、監査の要判断 4 件確定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、ROS 経路 TSan で Point-LIO 内データ競合 0 件(`avia` 130・`ouster` 101 姿勢、全フレーム未到達。BL-034・外部ライブラリ除く))。前処理: `(a, r)` 登録(`d2471f1`)、`golden/preprocess/` 正式書き出しと本注入確認(`f196e5e`)、台帳5件確定、着手ゲート通過。C: 前処理(`pointlio-preprocess`)を実装(`4b77f1e`) | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4`、`d2471f1`、`f196e5e`・[2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md)、`4b77f1e` |
 | 2026-12-29 | C: 前処理(`pointlio-preprocess`)の完了ゲート通過(独立レビュー必須 0 件・文書監査 J1〜J8・N1〜N12 反映)。事前登録の実行機 CPU 比較境界・表記を更新(`e4592ca`)、台帳 BL-005 を `分類済み` 統一・BL-024 の C 停止方針を反映。iVox: 独立レビュー・文書監査・R3 再レビューと L1/L2 補強(`f9870b3`)、`(a, r)` 登録(`51b61c2`)、`golden/ivox/` 正式書き出しと本注入確認(`e62e05e`)、台帳 BL-021・BL-026 確定、着手ゲート通過・プラン承認 | `e4592ca`・[2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md)、`f9870b3`・`51b61c2`・`e62e05e`・[2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) |
 | 2026-12-29 | C: iVox(`pointlio-ivox`)を実装し、完了ゲート通過。文書監査 J1〜J2・N1〜N23 の対応を確定 | [2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md)・[実施記録](../agents/records/ivox.md) |
+| 2026-12-29 | B: BL-014・BL-016 の修正と開発用 2 本での回帰。推定器の比較基準と部品ゴールデン 8 件を登録し、着手ゲート通過。A の RPE 1 s と性能予備計測、PLIN の IMU 摂動を検証 | `df40b8a`・`1c489a1`・`818a607`・`19532a8`・`8d161e5`、[着手ゲート](gates/2026-12-29-estimator-start.md)、[実施記録](../agents/records/estimator.md)、[A のベースライン](a-baseline.md) |
 
 ## 5. 更新・点検・ゲートの手順
 

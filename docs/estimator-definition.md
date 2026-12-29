@@ -1,8 +1,8 @@
 # 推定器の定義と着手条件の照合
 
-状態: 草案(2026-12-29)
+状態: 着手ゲートで確認済み(2026-12-29)
 
-[計画書 §6](rust-reimplementation-verification-plan.md#6-移植を始める条件移す範囲ごと)の推定器の範囲を定義する。コードの参照位置は `2928430` の B 実装に基づく。状態の添字・座標系・単位・右摂動は[状態の定義](state-definition.md)、記録の形式と比較方法は[トレースの仕様](trace-format.md)と[事前登録](metrics-preregistration.md)を参照する。
+[計画書 §6](rust-reimplementation-verification-plan.md#6-移植を始める条件移す範囲ごと)の推定器の範囲を定義する。コードの参照位置は `818a607` の B 実装に基づく。状態の添字・座標系・単位・右摂動は[状態の定義](state-definition.md)、記録の形式と比較方法は[トレースの仕様](trace-format.md)と[事前登録](metrics-preregistration.md)を参照する。
 
 ## 1. 対象範囲
 
@@ -21,13 +21,13 @@ IMU を入力とする 24 次元フィルタ、外部パラメータ推定、IMU
 
 ## 2. 状態予測・共分散伝播
 
-- S4i・S4g と S5 は既存の [`pointlio_math::esekf::predict`](../rust/pointlio-math/src/esekf.rs#L9) を再利用する。過程モデル、SO(3) の処理、`P ← F P Fᵀ + Q·dt²` は[状態の定義 §4](state-definition.md#4-状態-state_output)に従う。実際の呼び出しは B の [`predict_state_to_imu`・`predict_cov_to_imu`・`predict_state_to_group`](../src/laserMapping.cpp#L616) を参照する。
+- S4i・S4g と S5 は既存の [`pointlio_math::esekf::predict`](../rust/pointlio-math/src/esekf.rs#L9) を再利用する。過程モデル、SO(3) の処理、`P ← F P Fᵀ + Q·dt²` は[状態の定義 §4](state-definition.md#4-状態-state_output)に従う。実際の呼び出しは B の [`predict_state_to_imu`・`predict_cov_to_imu`・`predict_state_to_group`](../src/laserMapping.cpp#L618) を参照する。
 - `Q_output` の対角の 3×3 ブロックは添字 12・15・18・24・27 の順で `vel_cov`・`gyr_cov_output`・`acc_cov_output`・`b_gyr_cov`・`b_acc_cov`。開発用 2 本は順に `20`・`1000`・`500`・`0.0001`・`0.0001`。`vel_cov` は YAML にキーがないため既定値を使う。残りの成分は 0。[過程雑音の生成](../src/Estimator.cpp#L46)、[パラメータ読込](../src/parameters.cpp#L103)
 - 共分散の初期値は対角 `0.01`、添字 21〜23 は `0.0001`、24〜29 は `0.001`。この行列の定義を推定器に含める。B が行列を設定する時機はイベントループの契約に含める。[共分散の初期値](../src/parameters.cpp#L233)
 
 ## 3. IMU 更新(S6)
 
-正準経路ではイベントループが `imu_next` のメッセージから `angvel_avr` と `acc_avr` を代入する。残差は[状態の定義](state-definition.md) §4.3 のとおり、角速度 3 軸、加速度 3 軸の順。加速度残差は `acc_avr * G_m_s2 / acc_norm` の順で尺度を合わせてから `acc` と `ba` を引く。`G_m_s2` は S1b の最初のフレームで記録される `gravity_norm` から再現できる。[S6 の呼び出し](../src/laserMapping.cpp#L922)、[S6 の再実行](../tests/trace/trace_replay.cpp#L839)
+正準経路ではイベントループが `imu_next` のメッセージから `angvel_avr` と `acc_avr` を代入する。残差は[状態の定義](state-definition.md) §4.3 のとおり、角速度 3 軸、加速度 3 軸の順。加速度残差は `acc_avr * G_m_s2 / acc_norm` の順で尺度を合わせてから `acc` と `ba` を引く。`G_m_s2` は S1b の最初のフレームで記録される `gravity_norm` から再現できる。[S6 の呼び出し](../src/laserMapping.cpp#L953)、[S6 の再実行](../tests/trace/trace_replay.cpp#L839)
 
 | パラメータ | Avia | Ouster |
 | --- | ---: | ---: |
@@ -46,9 +46,9 @@ IMU を入力とする 24 次元フィルタ、外部パラメータ推定、IMU
 ### 4.1 観測と採否
 
 1. S2b が返した組内の点順を保つ。予測後の姿勢で各点を世界座標へ変換し、iVox の順序付き近傍を最大 5 点受け取る。5 点未満なら不採用。近傍点列は採否に関わらず後段に渡す。[LiDAR 観測モデル](../src/Estimator.cpp#L234)、[近傍探索の仕様](ivox-definition.md)
-2. 5 点の世界座標から `A`(5×3)を入力順に作り、`b = [-1, -1, -1, -1, -1]` に対して Eigen の `colPivHouseholderQr().solve(b)` を使う。正規化前の解を `v` とすると、平面係数は `[v / ‖v‖, 1 / ‖v‖]`。ここは `f32`。5 点のうちいずれかの平面残差の絶対値が `plane_thr` より**大きければ**平面を棄却する。`plane_thr` は両設定で `0.1`。[平面フィット](../include/common_lib.h#L203)
+2. 5 点の世界座標から `A`(5×3)を入力順に作り、`b = [-1, -1, -1, -1, -1]` に対して Eigen の `colPivHouseholderQr().solve(b)` を使う。解 `v`、ノルム `n = ‖v‖`、法線 `v / n` は `f32`。定数項 `1.0 / n` は `f64` で除算して `f32` に格納する。5 点のうちいずれかの平面残差の絶対値が `plane_thr` より**大きければ**平面を棄却する。`plane_thr` は両設定で `0.1`。[平面フィット](../include/common_lib.h#L203)
 3. 問い合わせ点での平面残差の絶対値 `pd2` を `f32` で計算する。LiDAR 座標の点を `f64` に昇格した `p_body` のノルムについて、`p_body.norm() > match_s * pd2 * pd2` のときだけ採用する。`match_s` は `f64` の `81`。右辺は `pd2` を昇格して左から乗算する。[採否の条件](../src/Estimator.cpp#L276)
-4. 採用点の順に `f64` の `h_x`(有効点数×12)と `z` を構成する。`u` を平面法線、`v_I = R_L_I * p_body + T_L_I` とすると、固定外部パラメータの行は `[uᵀ, ([v_I]× * (rotᵀ * u))ᵀ, 0₆]`。B は `[v_I]×` と `rotᵀ * u` を先に求め、その後で掛ける。`z` は `-u_x * x_W - u_y * y_W - u_z * z_W - d` の順で計算する。観測モデルへの共分散引数は正準の観測計算で使われない。[固定外部パラメータの前計算](../src/laserMapping.cpp#L869)、[観測の組み立て](../src/Estimator.cpp#L320)
+4. 採用点の順に `f64` の `h_x`(有効点数×12)と `z` を構成する。`u` を平面法線、`v_I = R_L_I * p_body + T_L_I` とすると、固定外部パラメータの行は `[uᵀ, ([v_I]× * (rotᵀ * u))ᵀ, 0₆]`。B は `[v_I]×` と `rotᵀ * u` を先に求め、その後で掛ける。`z` は `-u_x * x_W - u_y * y_W - u_z * z_W - d` の順で計算する。観測モデルへの共分散引数は正準の観測計算で使われない。[固定外部パラメータの前計算](../src/laserMapping.cpp#L901)、[観測の組み立て](../src/Estimator.cpp#L320)
 
 ### 4.2 フィルタ更新と S8 への出力
 
@@ -60,19 +60,18 @@ IMU を入力とする 24 次元フィルタ、外部パラメータ推定、IMU
 | 1〜29 | 0 | `PHT = P[:, :12] * Hᵀ`。`HPHT = H * PHT[:12, :]` の対角に `r` を足し、`K = PHT * HPHT.inverse()` |
 | 30 以上 | 1 | `HTH = r * Hᵀ * H`。`P.inverse()` の左上 12×12 に `HTH` を足して再度逆行列を取り、その先頭 12 列に `Hᵀ` と `r` を順に掛けて `K` を得る |
 
-成功時は `dx = K * z`、`x.boxplus(dx)`、`P = P - K * H * P[:12, :]` の順で更新する。[B の LiDAR 更新](../include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp#L184)。成功した組の世界座標点は更新後の状態で組全体を再変換した値、失敗した組は観測時の値である。どちらも近傍点列は予測後の問い合わせ点で得たものを S8 に渡す。[B の成功・失敗後の制御](../src/laserMapping.cpp#L970)、[S7 の記録](trace-format.md#43-段階ごとの項目)
+成功時は `dx = K * z`、`x.boxplus(dx)`、`P = P - K * H * P[:12, :]` の順で更新する。[B の LiDAR 更新](../include/IKFoM/IKFoM_toolkit/esekfom/esekfom.hpp#L184)。成功した組の世界座標点は更新後の状態で組全体を再変換した値、失敗した組は観測時の値である。どちらも近傍点列は予測後の問い合わせ点で得たものを S8 に渡す。[B の成功・失敗後の制御](../src/laserMapping.cpp#L984)、[S7 の記録](trace-format.md#43-段階ごとの項目)
 
-QR のピボット選択とランク境界、6×6・可変サイズ・30×30 の逆行列で固定 Eigen が使う演算順、退化入力での非有限値の扱いは着手前の試験で詰める。上の式はコードにある演算の順序を示す。行列内部の丸め順や退化時の出力による適合は実測が必要。
+固定 Eigen 3.3.7 では、平面フィットは列ノルムを更新しながら残る列からピボットを選ぶ Householder QR で、`solve` は `rank()` の値に代えて `nonzeroPivots()` が示す上三角ブロックを使う。6×6・可変サイズ・30×30 の逆行列は Eigen の一般実装が `partialPivLu().inverse()` を呼ぶ。固定環境の試験ではランク 3 の平面の列置換は `[0, 2, 1]`、全零の近傍では `rank()=0` でも `nonzeroPivots()=3` となり解が非有限だった。3 種の逆行列とも零の対角を持つ特異行列で非有限値を返した。登録済みの数値比較では非有限の状態・共分散を不通過とする。平面の診断値と観測の採否は[トレース仕様 §4.3](trace-format.md#43-段階ごとの項目)に従う。[実測の記録](../agents/records/estimator.md)
 
 ## 5. 範囲に関係する台帳項目
 
-- **BL-014** は未判定の仮説。B 本体は `pbody_list` と `crossmat_list` に `reserve` した後に添字で書き、B トレース再実行器は `resize` してから書く。既存の再実行で結果が一致しても、B 本体の添字アクセスの妥当性は判定できない。実際の本体経路で再現条件と処置案を確認する。[台帳](bug-ledger.md#バグ台帳)、[本体](../src/laserMapping.cpp#L865)、[再実行器](../tests/trace/trace_replay.cpp#L968)
-- **BL-016** は未判定の仮説。B 本体の採否配列は 100,000 要素で、再実行器はその上限を越える入力をエラーにする。トレース手順 17 の開発用実行で、ダウンサンプル後の最大は Avia が 1,674 点、Ouster が 7,591 点。上限を含めた入力契約と B での扱いを人の判定にかける。[台帳](bug-ledger.md)、[開発用の件数](../agents/plans/trace-b.md#完了時に記録するもの)
+- **BL-014** により観測用の 2 配列をフレームの点数に合わせてから使う。**BL-016** によりフレーム全体で 100,000 点までを許容し、超過時は採否配列のアクセス前に停止する。[台帳](bug-ledger.md)、[実施記録](../agents/records/estimator.md#b-の入力境界)
 - 点と近傍の順序・入力契約は、承認済みの BL-007・BL-010・BL-012・BL-017・BL-021 に従う。BL-009・BL-013・BL-024 は初期化する側の契約、BL-023 はイベントループの IMU キュー送りを扱う際に照合する。バグの決定の正本は[台帳](bug-ledger.md)。
 
 ## 6. 着手条件 1〜5 の照合(2026-12-29)
 
-以下は着手前の棚卸し。着手の判定は [ゲートの手順](README.md#ゲートの手順)に従う。
+以下は着手準備を始めた時点の棚卸し。部品試験の候補はこの時点の案で、採用済みの試験は実施記録、C の試験は移植プランを参照。準備後の証拠、残項目と着手判定は [推定器の着手ゲート](gates/2026-12-29-estimator-start.md)を参照。
 
 | 条件 | 既存の証拠 | 着手前に揃えるもの |
 | --- | --- | --- |
@@ -84,7 +83,7 @@ QR のピボット選択とランク境界、6×6・可変サイズ・30×30 の
 
 今回の再現性の照合では、開発用 2 本の PLIN の SHA256 が [評価データ](evaluation-data.md)の正準値と一致した。`~/data/slamrun-runs/preprocess-b-trace-avia-20261228/` と `~/data/slamrun-runs/preprocess-b-trace-ouster-20261228/` の `trace.bin` のヘッダと `meta.txt` は、B V0 完全トレース、`56af7b7`、固定 noetic イメージ、GCC 9.4.0、`OMP_NUM_THREADS=1` で一致し、ヘッダの入力・設定 SHA256 も照合した。`56af7b7` から `2928430` の `src/`・`include/`・正準 YAML・`tests/trace/` に差分はなく、`CMakeLists.txt` の差分は iVox 検証ターゲットの追加だった。実行結果の根拠は既存の実施記録を参照した。
 
-S7 の J3/J4 には B の挿入列で復元した iVox 地図と B の入口状態を与える。J3 の飽和フラグ・採否・有効点数・更新分岐は完全一致で照合し、丸めで採否が変わりうる平面・点選別・近傍探索の比較は、事前登録済みの閾値例外だけを適用する。今回の照合では推定器の例外幅や許容誤差は未確定。[事前登録の判定](metrics-preregistration.md#判定)、[段階再実行の比較方法](trace-format.md#54-j3j4-の与え方と比べ方)
+S7 の J3/J4 には B の挿入列で復元した iVox 地図と B の入口状態を与える。S6・S7 の J3 の離散結果は完全一致、J4 の対象となる記録成分はビット一致で照合する。S7 の診断値と J4 用の記録点は[トレース仕様 §4.3](trace-format.md#43-段階ごとの項目)に従う。S6・S7 の閾値例外は 0 件。S4i・S4g・S5 の予測には承認済みの数学の基準を適用する。[事前登録の推定器の基準](metrics-preregistration.md#付録-範囲ごとの基準)、[段階再実行の比較方法](trace-format.md#54-j3j4-の与え方と比べ方)
 
 ### 6.1 追加する試験の候補
 
