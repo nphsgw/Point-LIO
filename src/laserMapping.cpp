@@ -16,6 +16,7 @@
 #include <malloc.h>
 #include <cerrno>
 #include <cassert>
+#include <stdexcept>
 // #include <cv_bridge/cv_bridge.h>
 // #include "matplotlibcpp.h"
 // #include <ros/console.h>
@@ -743,6 +744,9 @@ private:
 
 void resize_observation_buffers(std::size_t point_count)
 {
+    const std::size_t selection_capacity = sizeof(point_selected_surf) / sizeof(point_selected_surf[0]);
+    if (point_count > selection_capacity)
+        throw std::length_error("BL-016: observation frame exceeds 100000 points");
     pbody_list.resize(point_count);
     crossmat_list.resize(point_count);
 }
@@ -862,6 +866,9 @@ void process_measures(MappingOutput &out)
             }
 
             /*** ICP and Kalman filter update ***/
+            resize_observation_buffers(feats_down_body->size());
+            assert(pbody_list.size() == feats_down_body->size());
+            assert(crossmat_list.size() == feats_down_body->size());
             normvec->resize(feats_down_size);
             feats_down_world->resize(feats_down_size);
 
@@ -870,9 +877,6 @@ void process_measures(MappingOutput &out)
             t2 = omp_get_wtime();
             
             /*** iterated state estimation ***/
-            resize_observation_buffers(feats_down_body->size());
-            assert(pbody_list.size() == feats_down_body->size());
-            assert(crossmat_list.size() == feats_down_body->size());
             // pbody_ext_list.reserve(feats_down_size);
                           
             for (size_t i = 0; i < feats_down_body->size(); i++)

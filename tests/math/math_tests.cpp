@@ -991,6 +991,18 @@ TEST(EstimatorBuffers, StorageMatchesEachFrame)
     EXPECT_TRUE(crossmat_list.empty());
 }
 
+TEST(EstimatorBuffers, RejectsCountsAboveSelectionCapacity)
+{
+    const std::size_t capacity = sizeof(point_selected_surf) / sizeof(point_selected_surf[0]);
+    ASSERT_EQ(capacity, 100000u);
+    EXPECT_NO_THROW(resize_observation_buffers(capacity));
+    EXPECT_THROW(resize_observation_buffers(capacity + 1), std::length_error);
+    EXPECT_EQ(pbody_list.size(), capacity);
+    EXPECT_EQ(crossmat_list.size(), capacity);
+    std::vector<V3D>().swap(pbody_list);
+    std::vector<M3D>().swap(crossmat_list);
+}
+
 TEST(TraceS8, ActualInsertionIndicesEvictionsAndPidOverflow)
 {
     const auto saved_map=ivox_;
