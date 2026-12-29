@@ -128,6 +128,7 @@ class Sessions(unittest.TestCase):
     def test_real_decisions(self):
         for action in ('port', 'golden', 'tolerance'):
             self.assertTrue(approved(action, 'preprocess'), action)
+            self.assertTrue(approved(action, 'estimator'), action)
         self.assertTrue(approved('fix', 'BL-015'))
         self.assertTrue(approved('fix', 'BL-006'))
         self.assertTrue(approved('fix', 'BL-002'))
@@ -194,6 +195,14 @@ class Sessions(unittest.TestCase):
         gate.write_text('状態: 判定済み(日付)\n## 8. 判定\n人の判定: 着手ゲートを通過。\n')
         self.assertTrue(approved('port', 'x', self.root))
         self.assertFalse(approved('golden', 'x', self.root))
+        gate.write_text('状態: 判定済み(日付)\n## 8. 判定\n人の条件付き承認を確定した。**対象の着手ゲートは通過。**\n')
+        self.assertTrue(approved('port', 'x', self.root))
+        gate.write_text('状態: 下書き\n## 8. 判定\n人の条件付き承認を確定した。**対象の着手ゲートは通過。**\n')
+        self.assertFalse(approved('port', 'x', self.root))
+        gate.write_text('状態: 判定済み(日付)\n## 8. 判定\n人の条件付き承認を確定した。判定待ち。\n')
+        self.assertFalse(approved('port', 'x', self.root))
+        gate.write_text('状態: 判定済み(日付)\n## 8. 判定\n人の条件付き承認を確定した。着手ゲートは不通過。\n')
+        self.assertFalse(approved('port', 'x', self.root))
         gate.write_text('状態: 下書き\n## 8. 判定\n判定待ち。\n')
         self.assertFalse(approved('port', 'x', self.root))
         gate = gates/'2026-02-02-c-complete.md'

@@ -32,7 +32,7 @@ def approved(action, target, root=ROOT):
     # Older explicit per-item decisions can precede passage of the full gate.
     if action in ('golden', 'tolerance') and f'人の承認 {action} {target}' in decision.splitlines():
         return True
-    if not re.search(r'^状態: 判定済み[（(]', gate, re.M) or '人の判定' not in decision:
+    if not re.search(r'^状態: 判定済み[（(]', gate, re.M) or not ('人の判定' in decision or '人の条件付き承認を確定した' in decision):
         return False
     if action == 'final':
         return ('人の判定 C 完成・封印解除' in decision.splitlines()
@@ -46,7 +46,7 @@ def approved(action, target, root=ROOT):
                    for part in re.split('[。\n]', decision))
     plan = root/'agents/plans'/(target+'.md')
     passed = ('人の判定 着手通過 '+target in decision.splitlines()
-              or re.search(r'着手ゲートを通過(?:\*\*)?(?:。|$)', decision))
+              or re.search(r'着手ゲート[をは]通過(?:\*\*)?(?:。|$)', decision))
     return (action == 'port' and bool(passed) and plan.is_file()
             and bool(re.search(r'^状態: (承認済み|完了)(?:[（(]|$)', plan.read_text(), re.M)))
 
