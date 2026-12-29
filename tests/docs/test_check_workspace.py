@@ -97,6 +97,24 @@ class CheckWorkspaceTest(unittest.TestCase):
         warnings, _ = check_workspace.run(self.root, today=date(2026, 12, 28))
         self.assertTrue(any("Phase 0" in w for w in warnings))
 
+    def test_phase_table_done_without_exit_gate_warns(self):
+        self.write("docs/README.md",
+                   "# hub\n\n"
+                   "台帳1件(分類済み1)\n\n"
+                   "### フェーズごとの定義と進捗\n\n"
+                   "| フェーズ | 実施時期・並行関係 | 何をするか | 完了条件 | 状態・根拠 |\n"
+                   "| --- | --- | --- | --- | --- |\n"
+                   "| **フェーズ0: 土台づくり** | 最初 | a | b | **終了**(根拠) |\n\n"
+                   "### ゲート\n\n"
+                   "| ゲート | 開くきっかけ | 判定の基準 | 記録 |\n"
+                   "| --- | --- | --- | --- |\n"
+                   "| フェーズ0の終了 | 揃ったとき | 基準 | [2026-12-28(一部判定済み)](gates/2026-12-28-p0.md) |\n\n"
+                   "- [spec](spec.md) [ledger](bug-ledger.md) [prereg](metrics-preregistration.md)\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "table-nogate")
+        warnings, _ = check_workspace.run(self.root, today=date(2026, 12, 28))
+        self.assertTrue(any("Phase 0" in w for w in warnings))
+
     def test_pre_commit_hook_blocks_broken_doc_and_allows_clean(self):
         shutil.copytree(REPO_ROOT / "tests" / "docs", self.root / "tests" / "docs",
                         ignore=shutil.ignore_patterns("__pycache__"))

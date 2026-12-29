@@ -84,10 +84,15 @@ def check_phase_exit_gates(root, warnings):
     if not hub.is_file():
         return
     lines = hub.read_text(encoding="utf-8").splitlines()
-    # Check **フェーズ0** checklist (excluding 完了条件の外)
+    # Check Phase 0 status from either the unified phase table or the legacy **フェーズ0** checklist
+    p0_done = False
     in_p0 = False
     p0_boxes = []
     for line in lines:
+        if line.startswith("|") and "フェーズ0" in line.split("|")[1] and not line.startswith("| フェーズ0の終了 |"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 5 and (cells[4].startswith("**終了**") or cells[4].startswith("**完了**")):
+                p0_done = True
         if line.startswith("**フェーズ0**"):
             in_p0 = True
             continue
@@ -96,6 +101,8 @@ def check_phase_exit_gates(root, warnings):
         if in_p0 and re.match(r"^\s*- \[[ xX]\] ", line) and "完了条件の外" not in line:
             p0_boxes.append(line.lstrip().startswith(("- [x]", "- [X]")))
     if p0_boxes and all(p0_boxes):
+        p0_done = True
+    if p0_done:
         gate_ok = False
         for line in lines:
             if line.startswith("| フェーズ0の終了 |"):
@@ -103,7 +110,7 @@ def check_phase_exit_gates(root, warnings):
                     gate_ok = True
                 break
         if not gate_ok:
-            warnings.append("all Phase 0 completion criteria are [x], but フェーズ0の終了 gate is not finalized")
+            warnings.append("Phase 0 is marked done/complete, but フェーズ0の終了 gate is not finalized")
 
 
 def check_stale_hypotheses(root, today, stale_days, warnings, infos):
