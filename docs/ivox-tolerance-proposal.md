@@ -1,6 +1,6 @@
 # iVox の範囲の基準(登録案)
 
-状態: **草案(人の承認待ち)**。承認後に[事前登録](metrics-preregistration.md)の付録へ専用コミットで登録する。本範囲の定義は [ivox-definition.md](ivox-definition.md)。
+状態: **承認済み(2026-12-29)**。[事前登録](metrics-preregistration.md)の付録へ登録済み。本範囲の定義は [ivox-definition.md](ivox-definition.md)。
 
 L2 は前処理と同様に次の 2 つを併用する:
 
