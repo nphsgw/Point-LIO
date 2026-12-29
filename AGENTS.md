@@ -54,11 +54,7 @@ bag は `~/data/slamrun`、ハーネスの入力ファイルは `~/data/slamrun-
 
 ## 作業前に読むもの
 
-[agents/README.md](agents/README.md) で対象に合うルールを選ぶ。複数該当したらすべて読む。
-
-- テストの追加・ゴールデン出力・許容誤差: [agents/rules/testing.md](agents/rules/testing.md)
-- Rust への移植・数値の等価性・unsafe: [agents/rules/rust-port.md](agents/rules/rust-port.md)
-- B のバグ修正・B の挙動を変えない改造・Rust への移植の実装: [agents/codex-handoff.md](agents/codex-handoff.md)(製品名は共通手順の担当に読み替える)
+[作業別のルール](agents/README.md)の該当項目をすべて読む。仕組みを追加するときは[既存機能の削減も検討する](agents/README.md#ルールを足す変える)。
 
 矛盾する指示や未確定の仕様は、該当箇所を示して確認する。
 
