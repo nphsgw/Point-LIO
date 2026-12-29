@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 
-from compare_math_golden import R, SCHEMA, compare_component
+from compare_math_golden import R, SCHEMA, compare_component, read_records, verify_manifest
 
 
 class ComparatorTest(unittest.TestCase):
@@ -59,6 +59,34 @@ class ComparatorTest(unittest.TestCase):
             self.write(self.b, name, b)
             self.write(self.c, name, c)
             self.assertEqual(self.compare(name), 1)
+
+    def test_estimator_prediction_rejects_fixed_perturbation(self):
+        golden = Path(__file__).resolve().parents[2] / "golden" / "math"
+        verify_manifest(golden)
+        for name, registered_r in (("predict_state", 64 * 2 ** -53), ("predict_cov", 1e-10)):
+            with self.subTest(component=name):
+                baseline = golden / f"{name}.bin"
+                candidate = self.c / baseline.name
+                ni, blocks, _ = SCHEMA[name]
+                _, _, values = read_records(baseline, ni, sum(blocks))[0]
+                component = max(range(len(values)), key=lambda index: abs(values[index]))
+                value = values[component]
+                self.assertNotEqual(value, 0)
+                data = bytearray(baseline.read_bytes())
+                candidate.write_bytes(data)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(compare_component(name, golden, self.c), 0)
+                offset = 24 + 8 * (ni + component)
+                within_bound = value * (1 + 1.5 * registered_r)
+                self.assertNotEqual(within_bound, value)
+                struct.pack_into("<d", data, offset, within_bound)
+                candidate.write_bytes(data)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(compare_component(name, golden, self.c), 0)
+                struct.pack_into("<d", data, offset, value * (1 + 1e-9))
+                candidate.write_bytes(data)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(compare_component(name, golden, self.c), 1)
 
     def test_f_output_zero_block_has_zero_tolerance(self):
         b = [0.] * 30

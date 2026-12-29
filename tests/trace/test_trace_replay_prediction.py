@@ -1,5 +1,6 @@
 """Check isolated group and IMU prediction replay against full B traces."""
 import argparse
+from collections import Counter
 import os
 from pathlib import Path
 import struct
@@ -8,6 +9,7 @@ import tempfile
 
 from test_trace_replay_frontend import damage
 from test_trace_replay import records
+import trace_format as tf
 
 
 def replay(binary, plin, config, trace):
@@ -31,6 +33,59 @@ def forwarded_covariance_prediction(trace):
     raise AssertionError('no S4g following a thinned covariance')
 
 
+def imu_trace_summary(trace):
+    predictions, covariance_predictions, measurements = {}, {}, {}
+    accepted = set()
+    lidar_updates = Counter()
+    current_imu = None
+    with trace.open('rb') as stream:
+        for stage, kind, _, frame, group, size in records(stream):
+            if (stage, kind) == (13, 2):
+                lidar_updates[frame, group] += 1
+            elif (stage, kind) in ((1, 3), (9, 1), (10, 1), (11, 1)):
+                decoded = tf.decode_payload(stage, kind, tf.exact(stream, size))
+                if stage == 1 and decoded['type'] == decoded['result'] == 0:
+                    accepted.add(decoded['rec'])
+                elif stage == 9:
+                    predictions[decoded['imu_rec']] = decoded['imu_time']
+                elif stage == 10:
+                    current_imu = decoded['imu_rec']
+                    covariance_predictions[current_imu] = decoded['imu_time']
+                elif stage == 11:
+                    measurements[current_imu] = ((frame, group), decoded['angular'], decoded['acceleration'])
+    return accepted, predictions, covariance_predictions, measurements, lidar_updates
+
+
+def check_imu_variations(fixtures, target):
+    def trace_summary(case):
+        return imu_trace_summary(fixtures / case / 'trace.bin')
+
+    accepted, predictions, covariances, measurements, _ = trace_summary('full-thin')
+    stamp = predictions[target]
+    assert stamp == covariances[target] and target in measurements
+    drop = trace_summary('drop-imu')
+    assert len(drop[0]) == len(accepted) - 1 and stamp not in drop[1].values()
+    assert stamp not in drop[2].values()
+    assert len(drop[3]) == len(measurements) - 1 and drop[4][measurements[target][0]] > 0
+    duplicate = trace_summary('duplicate-imu')
+    assert len(duplicate[0]) == len(accepted) + 1 and {target, target + 1} <= duplicate[0]
+    assert duplicate[1][target] == duplicate[1][target + 1] == stamp
+    assert target in duplicate[3] and target + 1 not in duplicate[2] and target + 1 not in duplicate[3]
+    assert len(duplicate[3]) == len(measurements) and duplicate[4][duplicate[3][target][0]] > 0
+    for case in ('stationary-imu', 'fuzz-imu'):
+        changed = trace_summary(case)
+        assert changed[1][target] == changed[2][target] == stamp and len(changed[3]) == len(measurements)
+        location, angular, acceleration = changed[3][target]
+        assert changed[4][location] == 1
+        if case == 'stationary-imu':
+            assert angular == [0, 0, 0] and acceleration == [0, 0, 1]
+        else:
+            original = measurements[target][1] + measurements[target][2]
+            changed_values = angular + acceleration
+            assert sum(a != b for a, b in zip(original, changed_values)) == 1
+    print(f'PASS PLIN stage effects at IMU record {target}: S4i/S5/S6 and S7')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
@@ -39,6 +94,7 @@ def main():
     args = parser.parse_args()
     plin = args.fixtures / 'synthetic.plin'
     thinned = args.fixtures / 'full-thin/trace.bin'
+    check_imu_variations(args.fixtures, int((args.fixtures / 'imu-mutation-rec.txt').read_text()))
     for input_path, trace, imu_calls, probe_imu, probe_group in (
         (plin, thinned, 229, 205, 6340),
         (plin, args.fixtures / 'full-no-thin/trace.bin', 229, 0, 0),

@@ -11,8 +11,16 @@ docker run --rm -e TRACE_TEST_DIR=/out -v "$repo":/ws/src/point_lio:ro -v "$inpu
   . /ws/devel/setup.sh
   cd /ws
   catkin_make trace_tests pointlio_offline trace_preprocess_dump pointlio_trace_replay --cmake-args -DCATKIN_WHITELIST_PACKAGES="" > /out/build.log 2>&1 || { tail -40 /out/build.log; exit 1; }
-  /ws/devel/lib/point_lio/trace_tests
+  mkdir /out/estimator-candidates
+  ESTIMATOR_CANDIDATE_DIR=/out/estimator-candidates /ws/devel/lib/point_lio/trace_tests
+  mkdir /out/estimator-repeat
+  ESTIMATOR_CANDIDATE_DIR=/out/estimator-repeat /ws/devel/lib/point_lio/trace_tests \
+    --gtest_filter="EstimatorImu.*:EstimatorLidar.*"
   repo=/ws/src/point_lio
+  (cd "$repo/golden/estimator" && sha256sum -c SHA256SUMS)
+  python3 -B "$repo/tests/trace/compare_estimator_components.py" "$repo/golden/estimator" /out/estimator-candidates
+  python3 -B "$repo/tests/trace/compare_estimator_components.py" /out/estimator-candidates /out/estimator-repeat
+  python3 -B "$repo/tests/trace/test_estimator_components.py" --artifacts /out/estimator-candidates
   python3 -B "$repo/tests/trace/make_trace_inputs.py" cut /input/avia-quick-shack.plin /out/synthetic.plin 15
   bin=/ws/devel/lib/point_lio/pointlio_offline
   config=$repo/eval/config/canonical/avia-quick-shack.yaml
@@ -163,6 +171,7 @@ PYUNFINISHED
     { cat "$dir/run.log"; exit 1; }
   python3 -B - <<"PYMUTATE"
 import sys,struct
+from pathlib import Path
 sys.path.insert(0,"/ws/src/point_lio/tests/trace")
 import make_trace_inputs as m
 records=[]
@@ -174,9 +183,12 @@ with open("/out/synthetic.plin","rb") as f:
         records.append(h[0]);f.read(struct.unpack_from("<I",h,20)[0])
 lidar=[i for i,k in enumerate(records) if k!=1]
 imu=next(i for i,k in enumerate(records) if k==1 and i>lidar[6])
+Path("/out/imu-mutation-rec.txt").write_text(str(imu))
 m.reverse("/out/synthetic.plin","/out/reverse-imu.plin",imu)
 m.reverse("/out/reverse-imu.plin","/out/reverse-lidar.plin",lidar[8])
 m.blind("/out/reverse-lidar.plin","/out/modified.plin",lidar[10])
+for operation in ("drop-imu", "duplicate-imu", "stationary-imu", "fuzz-imu"):
+    m.mutate("/out/synthetic.plin", f"/out/{operation}.plin", imu, operation, seed=73)
 # Duplicate IMU messages after initialization. Equal timestamps must reach
 # S4i but must not allocate S5/S6 calls (dt_cov == 0).
 with open("/out/synthetic.plin","rb") as source,open("/out/repeated-imu.plin","wb") as dest:
@@ -188,6 +200,17 @@ with open("/out/synthetic.plin","rb") as source,open("/out/repeated-imu.plin","w
         if h[0]!=1:lidars+=1
         elif lidars>=6:dest.write(wire)
 PYMUTATE
+  for operation in drop-imu duplicate-imu stationary-imu fuzz-imu; do
+    dir=/out/$operation; mkdir "$dir"
+    changed_input="/out/$operation.plin"
+    changed_sha=$(sha256sum "$changed_input" | cut -d" " -f1)
+    success=("${metadata[@]}" --trace-config-sha256 "$config_sha" --trace-input-sha256 "$changed_sha")
+    success[2]=$dir/trace.bin
+    OMP_NUM_THREADS=1 "$bin" "$changed_input" "$config" "$dir" "${success[@]}" > "$dir/run.log" 2>&1
+    python3 -B "$repo/tests/trace/trace_format.py" check "$dir/trace.bin" > "$dir/check.log"
+    test -s "$dir/traj.tum"
+    printf "PASS PLIN %s\n" "$operation"
+  done
   mkdir /out/modified-off /out/modified-full
   OMP_NUM_THREADS=1 "$bin" /out/modified.plin "$config" /out/modified-off --dump-params /out/modified-off/params.txt > /out/modified-off/run.log 2>&1
   modified_sha=$(sha256sum /out/modified.plin | cut -d" " -f1)
@@ -263,12 +286,12 @@ PYCOARSE
 '
 
 # The standalone suite must assemble exactly the tests that need no C++ output.
-python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 89 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
+python3 -B "$repo/tests/trace/test_trace_format.py" --expect-tests 90 > "$out/python-standalone.log" 2>&1 || { cat "$out/python-standalone.log"; exit 1; }
 # Explicitly requested, missing fixture directories/files must fail rather than skip.
 mkdir "$out/empty-fixtures"
 for fixtures in "$out/missing-fixtures" "$out/empty-fixtures"; do
   set +e
-  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 96 > "$out/missing-fixtures.log" 2>&1
+  python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$fixtures" --expect-tests 97 > "$out/missing-fixtures.log" 2>&1
   rc=$?
   set -e
   test "$rc" = 1
@@ -334,7 +357,7 @@ with open(sys.argv[1],"rb") as f:
             d=tf.decode_payload(stage,kind,p);key=(d["type"],d["result"]);counts[key]=counts.get(key,0)+1
 assert counts.get((0,1))==1 and counts.get((1,1))==1 and counts.get((1,2))==1,counts
 PYCOUNTS
-python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 96
+python3 -B "$repo/tests/trace/test_trace_format.py" --fixtures "$out" --expect-tests 97
 python3 -B "$repo/tests/trace/test_compare_j1.py"
 python3 -B "$repo/tests/trace/test_compare_j1.py" --trace "$out/full-thin/trace.bin"
 python3 -B "$repo/tests/trace/test_j2_injections.py"

@@ -1273,6 +1273,51 @@ class InputCutTests(unittest.TestCase):
             self.assertFalse(dest.exists())
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()),['input.plin'])
 
+    def test_imu_perturbations_keep_record_contract(self):
+        header = b'PLIOIN01' + struct.pack('<II', 1, 0)
+        imu_header = struct.pack('<III', 12, 10, 20) + string('imu')
+        values = struct.pack('<37d', *([1.0] * 37))
+        imu = struct.pack('<B3xIIIII', 1, 10, 25, 10, 20, len(imu_header + values)) + imu_header + values
+        def lidar_at(seconds):
+            payload = struct.pack('<III', 1, seconds, 0) + string('lidar')
+            payload += struct.pack('<QIB3xI', 0, 1, 0, 1) + struct.pack('<IfffBBB', 0, 1, 2, 3, 4, 0, 0)
+            return struct.pack('<B3xIIIII', 3, seconds, 100, seconds, 0, len(payload)) + payload
+        before, after = lidar_at(9), lidar_at(11)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'source.plin'
+            source.write_bytes(header + before + imu + after)
+            dropped, repeated, stationary, fuzzed, repeated_seed = (
+                Path(directory) / f'{name}.plin'
+                for name in ('dropped', 'repeated', 'stationary', 'fuzzed', 'repeated-seed')
+            )
+            inputs.mutate(source, dropped, 1, 'drop-imu')
+            inputs.mutate(source, repeated, 1, 'duplicate-imu')
+            inputs.mutate(source, stationary, 1, 'stationary-imu', acc_z=9.81)
+            inputs.mutate(source, fuzzed, 1, 'fuzz-imu', seed=73)
+            inputs.mutate(source, repeated_seed, 1, 'fuzz-imu', seed=73)
+            self.assertEqual(dropped.read_bytes(), header + before + after)
+            self.assertEqual(repeated.read_bytes(), header + before + imu + imu + after)
+            values_start = len(header) + len(before) + 24 + len(imu_header)
+            expected = bytearray(source.read_bytes())
+            struct.pack_into('<3d', expected, values_start + 13 * 8, 0, 0, 0)
+            struct.pack_into('<3d', expected, values_start + 25 * 8, 0, 0, 9.81)
+            self.assertEqual(stationary.read_bytes(), expected)
+            self.assertEqual(fuzzed.read_bytes(), repeated_seed.read_bytes())
+            changed = [index for index, (original, mutated) in enumerate(zip(source.read_bytes(), fuzzed.read_bytes()))
+                       if original != mutated]
+            self.assertEqual(len(fuzzed.read_bytes()), len(source.read_bytes()))
+            self.assertTrue(changed)
+            self.assertLessEqual(len(changed), 8)
+            self.assertIn((changed[0] - values_start) // 8, (13, 14, 15, 25, 26, 27))
+            self.assertEqual((changed[0] - values_start) // 8, (changed[-1] - values_start) // 8)
+            changed_again = Path(directory) / 'fuzzed-twice.plin'
+            inputs.mutate(fuzzed, changed_again, 1, 'fuzz-imu', seed=73)
+            self.assertNotEqual(changed_again.read_bytes(), fuzzed.read_bytes())
+            invalid = Path(directory) / 'invalid.plin'
+            with self.assertRaisesRegex(ValueError, 'requires IMU'):
+                inputs.mutate(source, invalid, 2, 'drop-imu')
+            self.assertFalse(invalid.exists())
+
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as d:
             source=self.source(d); dest=Path(d)/'cut.plin'; dest.write_bytes(b'keep')

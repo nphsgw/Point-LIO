@@ -255,6 +255,44 @@ class CompareJ3J4Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, fr'call={s4g_call} S4g OUT.*non-finite'):
                     compare.check_j4(io.BytesIO(bad_trace), io.BytesIO(bad_trace))
 
+    def test_j4_detects_registered_estimator_perturbations(self):
+        def fixed_perturb(stage, fields, fmt):
+            call = next(i for i, record in enumerate(self.stages) if record[:2] == (stage, 2))
+            payload = self.stages[call][4]
+            candidates = []
+            item_size = struct.calcsize('<' + fmt)
+            for name, start, count in fields:
+                for index in range(count):
+                    offset = start + index * item_size
+                    value, = struct.unpack_from('<' + fmt, payload, offset)
+                    candidates.append((abs(value), offset, value, name))
+            _, offset, value, name = max(candidates)
+            mutated = list(self.stages)
+            if fmt == 'd':
+                self.assertNotEqual(value, 0.0)
+                replace_field(mutated, call, offset, 'd', value + abs(value) * 1e-9)
+            else:
+                self.assertGreater(value, 0.0)
+                bits, = struct.unpack_from('<I', payload, offset)
+                replace_field(mutated, call, offset, 'I', bits + 4)
+            with self.assertRaisesRegex(ValueError, fr'call={call} .*OUT.*{name}'):
+                compare.check_j4(io.BytesIO(self.trace), io.BytesIO(wire(mutated)))
+
+        # The B trace transport compares bits. The prediction component
+        # comparator checks the registered nonzero bounds separately.
+        for stage in (9, 12):
+            fixed_perturb(stage, [('state', 16, 42)], 'd')
+        fixed_perturb(10, [('cov', 16 + 336 + 16, 900)], 'd')
+        fixed_perturb(11, [('z_IMU', 6, 6), ('state', 54, 42), ('cov', 406, 900)], 'd')
+        s7 = next(record[4] for record in self.stages if record[:2] == (13, 2))
+        _, pw_start = compare.j3_s7_discrete_points(s7, 5)
+        state_start = pw_start + 5 * 16
+        covariance_start = state_start + 336 + 18
+        z_count_start = covariance_start + 7200
+        fixed_perturb(13, [('state', state_start, 42), ('cov', covariance_start, 900),
+                           ('z', z_count_start + 4, 5), ('h_x', z_count_start + 48, 60)], 'd')
+        fixed_perturb(13, [('world_points', pw_start, 20)], 'f')
+
     def test_j4_s7_unselected_exclusion_and_selected_mismatch_and_truncation(self):
         # Spec §5.4: unselected S7 (selected=0) is excluded from J4 comparison.
         s7_in_call = next(i for i, s in enumerate(self.stages) if s[:2] == (13, 1))

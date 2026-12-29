@@ -1,6 +1,8 @@
 """Create trace test inputs by cutting a PLIN or changing one record."""
 import argparse
+import math
 import os
+import random
 import struct
 import sys
 import tempfile
@@ -56,8 +58,34 @@ def cut(source, destination, n):
             os.unlink(temporary)
 
 
-def mutate(source,destination,rec,operation):
-    if operation not in ('reverse', 'blind', 'nonfinite'):raise ValueError(f'unsupported mutation: {operation}')
+IMU_OPERATIONS = ('drop-imu', 'duplicate-imu', 'stationary-imu', 'fuzz-imu')
+
+
+def mutate_imu_values(payload, operation, acc_z, seed):
+    data_start = 16 + struct.unpack_from('<I', payload, 12)[0]
+    if data_start + 37 * 8 != len(payload):
+        raise ValueError('IMU payload length does not match Header and 37 doubles')
+    angular = data_start + 13 * 8
+    linear = data_start + 25 * 8
+    if operation == 'stationary-imu':
+        if not math.isfinite(acc_z) or acc_z <= 0:
+            raise ValueError('stationary IMU acceleration must be finite and positive')
+        struct.pack_into('<3d', payload, angular, 0, 0, 0)
+        struct.pack_into('<3d', payload, linear, 0, 0, acc_z)
+        return
+    rng = random.Random(seed)
+    axis = rng.randrange(6)
+    offset = angular + axis * 8 if axis < 3 else linear + (axis - 3) * 8
+    scale = 0.25 if axis < 3 else 0.5
+    value = rng.choice((-scale, scale))
+    if struct.unpack_from('<d', payload, offset)[0] == value:
+        value = -value
+    struct.pack_into('<d', payload, offset, value)
+
+
+def mutate(source,destination,rec,operation,*,acc_z=1.0,seed=0):
+    if operation not in ('reverse', 'blind', 'nonfinite', *IMU_OPERATIONS):
+        raise ValueError(f'unsupported mutation: {operation}')
     if os.path.realpath(source)==os.path.realpath(destination):raise ValueError('input and output must differ')
     if os.path.lexists(destination):raise FileExistsError(f'output exists: {destination}')
     if rec<0:raise ValueError('negative rec')
@@ -76,9 +104,19 @@ def mutate(source,destination,rec,operation):
                 if kind not in (1,2,3) or h[1:4]!=bytes(3):raise ValueError('bad PLIN record')
                 payload=bytearray(exact(src,struct.unpack_from('<I',h,20)[0]));typ=kind!=1
                 stamp=struct.unpack_from('<II',h,12)
+                copies=1
                 if index==rec:
                     found=True
-                    if operation=='reverse':
+                    if operation in IMU_OPERATIONS:
+                        if kind != 1: raise ValueError(f'{operation} requires IMU')
+                        if operation == 'drop-imu':
+                            copies = 0
+                        elif operation == 'duplicate-imu':
+                            copies = 2
+                        else:
+                            if len(payload) < 16: raise ValueError('truncated IMU Header')
+                            mutate_imu_values(payload, operation, acc_z, seed)
+                    elif operation=='reverse':
                         if typ not in previous:raise ValueError('no earlier record of same type')
                         sec,nsec=previous[typ];ns=sec*1000000000+nsec-1000000
                         if ns<0:raise ValueError('negative reversed stamp')
@@ -97,7 +135,10 @@ def mutate(source,destination,rec,operation):
                                 # Avia can retain the point by its finite y/z;
                                 # the voxel filter rejects its nonfinite x.
                                 struct.pack_into('<I', payload, xyz, 0x7fc00000)
-                previous[typ]=stamp;out.write(h);out.write(payload);index+=1
+                for _ in range(copies):
+                    out.write(h)
+                    out.write(payload)
+                previous[typ]=stamp;index+=1
             if not found:raise ValueError('rec not found')
         os.chmod(temporary,0o644);os.link(temporary,destination)
     finally:
@@ -112,13 +153,18 @@ def nonfinite(source,destination,rec):mutate(source,destination,rec,'nonfinite')
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     commands = {'cut': cut, 'reverse': reverse, 'blind': blind, 'nonfinite': nonfinite}
-    p.add_argument('command', choices=commands)
+    p.add_argument('command', choices=(*commands, *IMU_OPERATIONS))
     p.add_argument('source')
     p.add_argument('destination')
     p.add_argument('n', type=int)
+    p.add_argument('--acc-z', type=float, default=1.0)
+    p.add_argument('--seed', type=int, default=0)
     a = p.parse_args()
     try:
-        commands[a.command](a.source,a.destination,a.n)
+        if a.command in IMU_OPERATIONS:
+            mutate(a.source, a.destination, a.n, a.command, acc_z=a.acc_z, seed=a.seed)
+        else:
+            commands[a.command](a.source,a.destination,a.n)
     except (ValueError, OSError) as e:
         print(str(e), file=sys.stderr)
         sys.exit(1)

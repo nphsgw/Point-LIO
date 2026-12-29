@@ -112,4 +112,122 @@ TEST(S7, ObservationWiringHasIndependentExpectedValues) {
     // x/y coefficients above are zero, so both residuals reduce to this sum.
     const float residual=std::fabs(p.pabcd[2]+p.pabcd[3]);
     EXPECT_EQ(p.pd2,residual);EXPECT_EQ(p.residual,residual);EXPECT_EQ(observed.effective,1u);
+    ASSERT_EQ(data.h_x.rows(), 1);
+    EXPECT_DOUBLE_EQ(data.h_x(0, 2), p.pabcd[2]);
+    EXPECT_DOUBLE_EQ(data.z(0), -static_cast<double>(p.pabcd[2]) - p.pabcd[3]);
+}
+
+namespace {
+
+void write_estimator_candidate(const std::string& name, const trace::Bytes& payload)
+{
+    const char* output = std::getenv("ESTIMATOR_CANDIDATE_DIR");
+    if (!output) return;
+    std::ofstream file(std::string(output) + "/" + name + ".bin", std::ios::binary);
+    file.write(reinterpret_cast<const char*>(payload.data.data()), payload.data.size());
+    file.close();
+    ASSERT_TRUE(file) << name;
+}
+
+int observation_count = 0;
+
+void repeated_position_observation(state_output&, M3D, M3D, esekfom::dyn_share_modified<double>& data)
+{
+    data.valid = observation_count > 0;
+    data.M_Noise = 0.25;
+    data.h_x = Eigen::MatrixXd::Zero(observation_count, 12);
+    data.h_x.col(0).setOnes();
+    data.z = Eigen::VectorXd::Constant(observation_count, 2.0);
+}
+
+} // namespace
+
+TEST(EstimatorImu, ScalingSaturationAndCovariance)
+{
+    using Filter = esekfom::esekf<state_output, 30, input_ikfom>;
+    struct ImuCase { double scale, threshold; V3D acceleration; bool saturated; };
+    const double boundary = 0.99 * 30.0;
+    const std::vector<ImuCase> cases = {
+        {1.0, 3.0, V3D(0.5, 0.0, 1.0), false},
+        {9.81, 30.0, V3D(0.0, 0.0, std::nextafter(boundary, 0.0)), false},
+        {9.81, 30.0, V3D(0.0, 0.0, -boundary), true},
+        {9.81, 30.0, V3D(0.0, 0.0, std::nextafter(boundary, 40.0)), true},
+        {9.81, 30.0, V3D::Constant(boundary), true},
+    };
+    const bool saved_check = check_satu;
+    const double saved_scale = acc_norm, saved_acc = satu_acc, saved_gyro = satu_gyro, saved_gravity = G_m_s2;
+    const V3D saved_angvel = angvel_avr, saved_acceleration = acc_avr;
+    check_satu = true;
+    satu_gyro = 35.0;
+    G_m_s2 = 9.81;
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        SCOPED_TRACE(i);
+        const auto& item = cases[i];
+        acc_norm = item.scale;
+        satu_acc = item.threshold;
+        acc_avr = item.acceleration;
+        angvel_avr = i == 4 ? V3D::Constant(0.99 * satu_gyro).eval() : V3D::Zero().eval();
+        Filter filter;
+        filter.init_dyn_share_modified_3h(get_f_output, df_dx_output, h_model_output, h_model_IMU_output);
+        bool saturated[6];
+        Eigen::Matrix<double, 6, 1> residual;
+        filter.update_iterated_dyn_share_IMU(saturated, &residual);
+        trace::Bytes bytes;
+        for (int axis = 0; axis < 6; ++axis) {
+            const bool expected_saturated = i == 4 || (axis == 5 && item.saturated);
+            EXPECT_EQ(saturated[axis], expected_saturated);
+            const double measurement = axis < 3 ? 0.0 : item.acceleration[axis - 3] * 9.81 / item.scale;
+            const double expected_residual = expected_saturated ? 0.0 : measurement;
+            const double noise = axis < 3 ? imu_meas_omg_cov : imu_meas_acc_cov;
+            const double gain = expected_saturated ? 0.0 : 1.0 / (2.0 + noise);
+            EXPECT_DOUBLE_EQ(residual[axis], expected_residual);
+            EXPECT_DOUBLE_EQ(filter.get_P()(15 + axis, 15 + axis), 1.0 - gain);
+            EXPECT_DOUBLE_EQ(filter.get_P()(15 + axis, 24 + axis), -gain);
+            if (axis >= 3) EXPECT_DOUBLE_EQ(filter.x_.acc[axis - 3], gain * expected_residual);
+            bytes.B(saturated[axis]);
+            bytes.f64(residual[axis]);
+        }
+        bytes.STATE(filter.x_);
+        bytes.COV(filter.get_P());
+        write_estimator_candidate("imu-" + std::to_string(i), bytes);
+    }
+    check_satu = saved_check;
+    acc_norm = saved_scale;
+    satu_acc = saved_acc;
+    satu_gyro = saved_gyro;
+    G_m_s2 = saved_gravity;
+    angvel_avr = saved_angvel;
+    acc_avr = saved_acceleration;
+}
+
+TEST(EstimatorLidar, UpdateBranchesAtZeroTwentyNineAndThirty)
+{
+    using Filter = esekfom::esekf<state_output, 30, input_ikfom>;
+    for (const int count : {0, 29, 30}) {
+        SCOPED_TRACE(count);
+        observation_count = count;
+        Filter filter;
+        filter.init_dyn_share_modified_3h(get_f_output, df_dx_output, repeated_position_observation, h_model_IMU_output);
+        uint8_t branch = 255;
+        Eigen::MatrixXd z, hx;
+        const bool updated = filter.update_iterated_dyn_share_modified(&branch, &z, &hx);
+        EXPECT_EQ(updated, count != 0);
+        EXPECT_EQ(branch, count == 0 ? 2 : (count < 30 ? 0 : 1));
+        EXPECT_EQ(z.rows(), count);
+        EXPECT_EQ(hx.rows(), count);
+        const double variance = count < 30 ? 0.25 / (count + 0.25) : 1.0 / (1.0 + count * 0.25);
+        // The fixture has a rank-one observation. The scalar closed form is
+        // independent of Eigen's inverse; the tolerance covers rounding of the products.
+        EXPECT_NEAR(filter.get_P()(0, 0), variance, 4e-13);
+        EXPECT_NEAR(filter.x_.pos[0], 2.0 * (1.0 - variance), 4e-13);
+        EXPECT_DOUBLE_EQ(filter.get_P()(1, 1), 1.0);
+        trace::Bytes bytes;
+        bytes.B(updated);
+        bytes.u8(branch);
+        bytes.STATE(filter.x_);
+        bytes.COV(filter.get_P());
+        bytes.Z(z);
+        bytes.HX(hx);
+        write_estimator_candidate("lidar-" + std::to_string(count), bytes);
+    }
 }
