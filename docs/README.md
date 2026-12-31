@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(フェーズ4の測定条件改訂)
+最終更新: 2026-12-31(フェーズ4の可変クロック計測環境)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -27,7 +27,7 @@
 | **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
 | **フェーズ2: B の作成とテスト固定** | **完了**(全5範囲で条件1〜5 済。B-v1 確定) |
 | **フェーズ3: Rust 実装(C)** | **完了**(全5範囲 L1・L2、開発用 L3、条件4・注入確認を満たし、[C 完成ゲート](gates/2026-12-31-c-complete.md)通過) |
-| **フェーズ4: 比較と報告** | [評価準備](phase4.md)。最終評価用の入力9本を照合済み。可変クロックを許容する測定条件を登録。正式計測と最終評価は未実施 |
+| **フェーズ4: 比較と報告** | [評価準備](phase4.md)。最終評価用の入力9本を照合済み。[可変クロック計測環境](../agents/records/phase4-variable-clock.md)を整備。正式計測と最終評価は未実施 |
 | **フェーズ5: D(改良 Rust)** | **未着手** |
 
 ### 移植の範囲ごと(フェーズ2・3の詳細、計画書 §6 の5条件)
@@ -62,8 +62,8 @@
 
 上から順に優先。状態は1節を見る。
 
-1. [計測条件](phase4.md)に従い、可変クロックの監視と統計処理を実装・検証する。最終評価用の正解とセンサーの座標・時刻対応を確認する
-2. 開発用の正式性能計測を行う。最終評価用の実行経路と容量を確認してから9本の外部検証を行う
+1. [計測条件](phase4.md)に従い、開発用の正式性能計測を行う。最終評価用の正解とセンサーの座標・時刻対応を確認する
+2. 最終評価用の実行経路と容量を確認してから9本の外部検証を行う
 3. 計画書の残りの摂動条件を調査する。[IMU の PLIN 摂動 4 種](../agents/records/estimator.md#plin-と-rpe-の試験)は実施済み
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
@@ -138,7 +138,8 @@ flowchart TD
 | [golden/ivox/README.md](../golden/ivox/README.md) | 仕様 | iVox のゴールデン出力の形式・出所・更新の規則 |
 | [golden/estimator/README.md](../golden/estimator/README.md) | 仕様 | 推定器の部品ゴールデン出力の形式・出所・照合 |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
-| [phase4-variable-clock.md](../agents/plans/phase4-variable-clock.md) | プラン | 可変クロックでの性能計測条件と統計処理の改訂案 |
+| [phase4-variable-clock.md](../agents/plans/phase4-variable-clock.md) | プラン | 可変クロックでの性能計測条件と統計処理 |
+| [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響と集計処理の検証 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
 | [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |

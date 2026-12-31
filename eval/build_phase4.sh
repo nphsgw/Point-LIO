@@ -52,4 +52,4 @@ git archive "$commit" | docker run --rm -i --network none -e OMP_NUM_THREADS=1 \
  build
  cp "$bin" /export/timed
 ' _ "$1" >"$out/build.log" 2>&1
-(cd "$out"; sha256sum baseline timed config/*.yaml instrumentation.patch build.meta >build.sha256)
+(cd "$out"; sha256sum baseline timed config/*.yaml instrumentation.patch build.meta build.log >build.sha256)

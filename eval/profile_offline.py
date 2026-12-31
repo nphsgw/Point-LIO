@@ -195,7 +195,7 @@ def frame_summary(path, expected_frames):
     return result
 
 
-def measure(binary, input_path, config, output, mode, min_khz, max_khz, rust_sensor=None):
+def measure(binary, input_path, config, output, mode, min_khz, max_khz, rust_sensor=None, track_child=False):
     if output != Path('/out') or not output.is_dir() or any(output.iterdir()):
         output.mkdir()
     started = time.monotonic()
@@ -203,13 +203,24 @@ def measure(binary, input_path, config, output, mode, min_khz, max_khz, rust_sen
         command = ([str(binary), rust_sensor, 'off', '0'] if rust_sensor else
                    [str(binary), str(input_path), str(config), str(output),
                         '--dump-params', str(output / 'params.txt')])
-        subprocess.run(command, stdout=log,
-                       stderr=subprocess.STDOUT, check=True)
+        with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as proc:
+            if track_child:
+                (output / 'child.started').touch()
+            code = proc.wait()
+            if track_child:
+                (output / 'child.exit').write_text(str(code))
+            if code:
+                raise subprocess.CalledProcessError(code, command)
     elapsed = time.monotonic() - started
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
-    with (output / 'traj.tum').open() as trajectory:
-        expected_frames = sum(bool(line.strip()) for line in trajectory)
-    result = frame_summary(output / 'profile-frames.tsv', expected_frames)
+    try:
+        with (output / 'traj.tum').open() as trajectory:
+            expected_frames = sum(bool(line.strip()) for line in trajectory)
+        result = frame_summary(output / 'profile-frames.tsv', expected_frames)
+    except (OSError, ValueError) as error:
+        if not track_child:
+            raise
+        result = dict(timing_error=str(error))
     result.update(wall_s=elapsed, max_rss_kib=usage.ru_maxrss,
                   cpu_percent=100 * (usage.ru_utime + usage.ru_stime) / elapsed,
                   mode=mode, min_khz=min_khz, max_khz=max_khz)
@@ -226,10 +237,11 @@ def main():
     run = subparsers.add_parser('measure')
     for name in ('binary', 'input', 'config', 'output'):
         run.add_argument(name, type=Path)
-    run.add_argument('--mode', choices=('pilot', 'fixed'), required=True)
+    run.add_argument('--mode', choices=('pilot', 'fixed', 'variable'), required=True)
     run.add_argument('--min-khz', type=int, required=True)
     run.add_argument('--max-khz', type=int, required=True)
     run.add_argument('--rust-sensor')
+    run.add_argument('--track-child', action='store_true')
     args = parser.parse_args()
     try:
         if args.action == 'instrument-rust':
@@ -237,7 +249,7 @@ def main():
         elif args.action == 'instrument':
             instrument(args.snapshot)
         else:
-            measure(args.binary, args.input, args.config, args.output, args.mode, args.min_khz, args.max_khz, args.rust_sensor)
+            measure(args.binary, args.input, args.config, args.output, args.mode, args.min_khz, args.max_khz, args.rust_sensor, args.track_child)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'profile: {error}\n')
 
