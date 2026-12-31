@@ -9,7 +9,7 @@
 
 ## ハーネスの入力ファイル
 
-bag から `eval/extract_input.py`(`add3cf1`)で作る、ファイル駆動の実行(`pointlio_offline`、将来の Rust)の入力。形式は [harness-input-format.md](harness-input-format.md)。置き場所は `~/data/slamrun-input`(リポジトリに含めない)。`eval/run_offline.sh` は SHA256 が一致しなければ実行しない。
+bag から `eval/extract_input.py`(`add3cf1`)で作る、ファイル駆動の実行(`pointlio_offline`、Rust)の入力。形式は [harness-input-format.md](harness-input-format.md)。置き場所は `~/data/slamrun-input`(リポジトリに含めない)。`eval/run_offline.sh` は SHA256 が一致しなければ実行しない。
 
 | ID | ファイル | サイズ | SHA256 |
 | --- | --- | --- | --- |
@@ -24,14 +24,14 @@ bag から `eval/extract_input.py`(`add3cf1`)で作る、ファイル駆動の�
 ## 注意
 
 - SHA256 は取得後に私たちが計算した値。avia-quick-shack には配布元のチェックサムがない。
-- avia-quick-shack は正解軌跡がないため、ATE/RPE は出せない。動作確認と A/B/C の出力一致の比較に使う。
+- avia-quick-shack は正解軌跡がないため、正解に対する ATE/RPE は出せない。A の中央値実行に対する相対値は[事前登録](metrics-preregistration.md)に従う。動作確認と A/B/C の出力一致の比較に使う。
 - Avia の IMU は g 単位(`acc_norm: 1.0`)。Ouster の IMU は m/s²。
 - 点群の時刻フィールド単位と設定の整合は、実行して確認するまで未検証。
 - 動的環境の bag は含めない(2026-10-21 に決定。理由は計画書のフェーズ0を参照)。
 
-## 最終評価用(封印)
+## 最終評価用
 
-計画書 §3 の最終評価用のデータ。2026-10-26 に人が選んだ。**C が完成するまで実行しない**(抽出・`rosbag info` 以外の中身の確認・推定器の実行・正解の閲覧をしない)。D は封印を解いた後に作るので、D の報告ではこのデータへの合わせ込みを防げていないと書く。
+計画書 §3 の最終評価用のデータ。2026-10-26 に人が選んだ。C 完成まで封印した。2026-12-31 に人が PLIN 生成と正解形式の確認を承認した。[評価準備](phase4.md)を参照。D は封印を解いた後に作るので、D の報告ではこのデータへの合わせ込みを防げていないと書く。
 
 | ID | 条件 | センサ | 状態 | SHA256 | 正解 |
 | --- | --- | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ bag から `eval/extract_input.py`(`add3cf1`)で作る、ファイル駆動の�
 
 Newer College Dataset(collection 3 - maths institute)の配布ページのフォームから申し込み、Google Drive から 2026-10-30 に取得した。配布元のチェックサムは見当たらないので、下の SHA256 は取得後に私たちが計算した値。置き場所は `~/data/slamrun/newer_college`(リポジトリに含めない)。各 bag の横に `.sha256`、`collection3/` に `SHA256SUMS` を置いた。
 
-bag は2本に分かれている。1本目の終わりと2本目の始まりは同じ時刻(1617800538.98)で、合計 243 s。現在の `eval/extract_input.py` と `eval/run_cpp.sh` は bag を1本しか受け付けないので、封印を解くときに、2本をつなぐか、複数の bag を受け付けるかを決める必要がある。
+bag は2本に分かれている。1本目の終わりと2本目の始まりは同じ時刻(1617800538.98)で、合計 243 s。オフライン入力は下表の順に連結する。対象トピックの境界の記録時刻差は 8,097,764 ns。
 
 | ファイル | サイズ | 長さ | SHA256 |
 | --- | --- | --- | --- |

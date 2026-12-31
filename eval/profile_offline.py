@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Instrument an unpacked A-v1 copy and measure the file-driven executable."""
+"""Instrument an exported benchmark copy and measure the file-driven executable."""
 import argparse
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -11,15 +12,17 @@ import time
 
 def replace_once(source, old, new):
     if source.count(old) != 1:
-        raise ValueError(f'expected one A-v1 source anchor: {old!r}')
+        raise ValueError(f'expected one snapshot source anchor: {old!r}')
     return source.replace(old, new)
 
 
 def instrument(repo):
     if (repo / '.git').exists():
-        raise ValueError('instrumentation requires an exported A-v1 snapshot')
+        raise ValueError('instrumentation requires an exported snapshot')
     core_path = repo / 'src/laserMapping.cpp'
     main_path = repo / 'src/offline_main.cpp'
+    if "profile-frames.tsv" in main_path.read_text():
+        raise ValueError("already instrumented")
     core = replace_once(core_path.read_text(), '#include <nav_msgs/Odometry.h>',
                         '#include <nav_msgs/Odometry.h>\n#include <tuple>\n#include <vector>')
     core = replace_once(core, 'const float MOV_THRESHOLD',
@@ -32,8 +35,8 @@ def instrument(repo):
                         '                profile_frames.emplace_back(profile_frame_number, profile_lidar_seconds,\n'
                         '                                            profile_sync_seconds, omp_get_wtime() - t0);\n'
                         '            /******* Publish odometry downsample *******/')
-    main = replace_once(main_path.read_text(), '#include <cstring>',
-                        '#include <cstring>\n#include <deque>\n#include <iomanip>\n#include <omp.h>\n#include <tuple>\n#include <utility>\n#include <vector>')
+    main = replace_once(main_path.read_text(), '#include <fstream>',
+                        '#include <fstream>\n#include <deque>\n#include <iomanip>\n#include <omp.h>\n#include <tuple>\n#include <utility>\n#include <vector>')
     main = replace_once(main, 'int main(int argc, char **argv)',
                         'extern std::size_t profile_frame_number;\n'
                         'extern double profile_lidar_seconds, profile_sync_seconds;\n'
@@ -80,6 +83,80 @@ def instrument(repo):
     main_path.write_text(main)
 
 
+@contextmanager
+def fixed_frequency(directory, khz):
+    """Temporarily narrow a single cpufreq policy, restoring both limits."""
+    low, high = (directory / ('scaling_' + side + '_freq') for side in ('min', 'max'))
+    minimum, maximum = int(low.read_text()), int(high.read_text())
+    if not minimum <= khz <= maximum:
+        raise ValueError('target outside current CPU limits')
+    def check(lo, hi):
+        if (int(low.read_text()), int(high.read_text())) != (lo, hi):
+            raise RuntimeError('CPU policy did not retain requested limits')
+    try:
+        high.write_text(str(khz))
+        low.write_text(str(khz))
+        check(khz, khz)
+        yield
+        check(khz, khz)
+    finally:
+        try:
+            low.write_text(str(minimum))
+        finally:
+            high.write_text(str(maximum))
+        check(minimum, maximum)
+
+
+def instrument_rust(repo):
+    """Apply only to an exported C-v1 tree. Capture each scan's pending sync calls."""
+    if (repo / '.git').exists():
+        raise ValueError('instrumentation requires a snapshot')
+    src = repo / 'rust/pointlio-event-loop/src'
+    front = (src / 'front.rs').read_text()
+    lib = (src / 'lib.rs').read_text()
+    if 'profile-frames.tsv' in lib:
+        raise ValueError('already instrumented')
+    front = replace_once(front, 'pub struct Front {', '''pub struct Front {
+    pub core_start: Option<std::time::Instant>,
+    pub times: VecDeque<(f64, f64)>,
+    pub profile_rows: Vec<(u32, f64, f64, f64)>,''')
+    front = replace_once(front, '            scans: VecDeque::new(),',
+                         '            scans: VecDeque::new(), times: VecDeque::new(), core_start: None, profile_rows: vec![],')
+    # As in C++, exclude deserialization. Each branch returns a preprocessed scan.
+    front = replace_once(front, 'let out = if self.avia {', 'let start; let out = if self.avia {')
+    for sensor in ['avia', 'ouster']:
+        call = 'pointlio_preprocess::lidar::preprocess_' + sensor
+        front = replace_once(front, call, 'start = std::time::Instant::now(); ' + call)
+    front = replace_once(front, 'ev.extend([1, 0]);',
+                         'self.times.push_back((start.elapsed().as_secs_f64(), 0.)); ev.extend([1, 0]);')
+    lib = replace_once(lib, '        if !frame.ready {', '''        let (prep, sync) = front.times.pop_front().unwrap();
+        let core = front.core_start.take().unwrap();
+        if !frame.ready {''')
+    lib = replace_once(lib, '        out.write(self.number,', '''        front.profile_rows.push((self.number + 1, prep, sync, core.elapsed().as_secs_f64()));
+        out.write(self.number,''')
+    lib = replace_once(lib, '''        while let Some(frame) = front.synchronize(rec, driver.number, tr)? {
+            driver.frame(&mut front, frame, tr, out)?;''', '''        loop {
+            let started = std::time::Instant::now();
+            let result = front.synchronize(rec, driver.number, tr)?;
+            if let Some(t) = front.times.front_mut() { t.1 += front.core_start.unwrap_or_else(std::time::Instant::now).duration_since(started).as_secs_f64(); }
+            let Some(frame) = result else { break; };
+            driver.frame(&mut front, frame, tr, out)?;''')
+    # synchronize() also does IMU processing and downsampling. These belong
+    # to the core in C++, so split at the S1b boundary and retain elapsed time.
+    front = replace_once(front, 'let initializing = init && !self.samples.is_empty();',
+                         'self.core_start = Some(std::time::Instant::now()); let initializing = init && !self.samples.is_empty();')
+    lib = replace_once(lib, '    out.finish()?;', '''    out.finish()?;
+    use std::io::Write;
+    let mut file = std::io::BufWriter::new(std::fs::File::create("/out/profile-frames.tsv")?);
+    writeln!(file, "synced_frames\\t{}", driver.number)?;
+    for (i, prep, sync, core) in front.profile_rows {
+        writeln!(file, "{i}\\t{prep}\\t{sync}\\t{core}")?;
+    }
+    file.flush()?;''')
+    (src / 'front.rs').write_text(front)
+    (src / 'lib.rs').write_text(lib)
+
+
 def frame_summary(path, expected_frames):
     lines = iter(path.read_text().splitlines())
     label, _, count = next(lines, '').partition('\t')
@@ -118,12 +195,15 @@ def frame_summary(path, expected_frames):
     return result
 
 
-def measure(binary, input_path, config, output, mode, min_khz, max_khz):
-    output.mkdir()
+def measure(binary, input_path, config, output, mode, min_khz, max_khz, rust_sensor=None):
+    if output != Path('/out') or not output.is_dir() or any(output.iterdir()):
+        output.mkdir()
     started = time.monotonic()
     with (output / 'run.log').open('wb') as log:
-        subprocess.run([str(binary), str(input_path), str(config), str(output),
-                        '--dump-params', str(output / 'params.txt')], stdout=log,
+        command = ([str(binary), rust_sensor, 'off', '0'] if rust_sensor else
+                   [str(binary), str(input_path), str(config), str(output),
+                        '--dump-params', str(output / 'params.txt')])
+        subprocess.run(command, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
     elapsed = time.monotonic() - started
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -142,18 +222,22 @@ def main():
     subparsers = parser.add_subparsers(dest='action', required=True)
     prepare = subparsers.add_parser('instrument')
     prepare.add_argument('snapshot', type=Path)
+    subparsers.add_parser("instrument-rust").add_argument("snapshot", type=Path)
     run = subparsers.add_parser('measure')
     for name in ('binary', 'input', 'config', 'output'):
         run.add_argument(name, type=Path)
     run.add_argument('--mode', choices=('pilot', 'fixed'), required=True)
     run.add_argument('--min-khz', type=int, required=True)
     run.add_argument('--max-khz', type=int, required=True)
+    run.add_argument('--rust-sensor')
     args = parser.parse_args()
     try:
-        if args.action == 'instrument':
+        if args.action == 'instrument-rust':
+            instrument_rust(args.snapshot)
+        elif args.action == 'instrument':
             instrument(args.snapshot)
         else:
-            measure(args.binary, args.input, args.config, args.output, args.mode, args.min_khz, args.max_khz)
+            measure(args.binary, args.input, args.config, args.output, args.mode, args.min_khz, args.max_khz, args.rust_sensor)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'profile: {error}\n')
 

@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(C 完成・フェーズ3終了)
+最終更新: 2026-12-31(フェーズ4の準備)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | A(現状の C++) | 確定。タグ `A-v1`(`3dc49bc`) | [a-baseline.md](a-baseline.md) |
 | B(修正した C++) | 確定。タグ `B-v1`(`9d4fa41`) | 修正と決定は[台帳](bug-ledger.md) |
-| C(Rust) | 完成 | [完成ゲート](gates/2026-12-31-c-complete.md) |
+| C(Rust) | 完成。タグ `C-v1`(`4d6d13b`) | [完成ゲート](gates/2026-12-31-c-complete.md) |
 | D(改良した Rust) | 未着手 | — |
 
 ### フェーズごとの進捗
@@ -27,7 +27,7 @@
 | **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
 | **フェーズ2: B の作成とテスト固定** | **完了**(全5範囲で条件1〜5 済。B-v1 確定) |
 | **フェーズ3: Rust 実装(C)** | **完了**(全5範囲 L1・L2、開発用 L3、条件4・注入確認を満たし、[C 完成ゲート](gates/2026-12-31-c-complete.md)通過) |
-| **フェーズ4: 比較と報告** | **未着手**(最終評価は未実施) |
+| **フェーズ4: 比較と報告** | [評価準備](phase4.md)。最終評価用の入力9本を照合済み。正式計測と最終評価は未実施 |
 | **フェーズ5: D(改良 Rust)** | **未着手** |
 
 ### 移植の範囲ごと(フェーズ2・3の詳細、計画書 §6 の5条件)
@@ -62,8 +62,8 @@
 
 上から順に優先。状態は1節を見る。
 
-1. フェーズ4の[比較と報告](rust-reimplementation-verification-plan.md#フェーズ)に向けて、最終評価用データの使用条件と同一機体での A→B・B→C の計測手順を確認する
-2. 固定クロック環境で A の正式性能計測を行う。[A の RPE 1 s と性能予備計測](a-baseline.md#rpe-1-s-の追試2026-12-29)は記録済み
+1. [計測条件](phase4.md)に従い、管理者が固定・復元を実機確認できる環境を確保する。最終評価用の正解とセンサーの座標・時刻対応を確認する
+2. 開発用の正式性能計測を行う。最終評価用の実行経路と容量を確認してから9本の外部検証を行う
 3. 計画書の残りの摂動条件を調査する。[IMU の PLIN 摂動 4 種](../agents/records/estimator.md#plin-と-rpe-の試験)は実施済み
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
@@ -125,7 +125,8 @@ flowchart TD
 | [rust-reimplementation-verification-plan.md](rust-reimplementation-verification-plan.md) | 正本 | 目的、比較の定義、評価の3層、§6 の移植を始める条件、フェーズ、決定事項 |
 | [metrics-preregistration.md](metrics-preregistration.md) | 正本 | 評価指標と計算法、B→C の合否(J1〜J6)と範囲ごとの (a, r) |
 | [bug-ledger.md](bug-ledger.md) | 正本 | B に入れる修正と、その決定 |
-| [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、封印した最終評価用データ |
+| [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、最終評価用データ |
+| [phase4.md](phase4.md) | 仕様 | 外部検証の対象、計測条件、準備の検証結果 |
 | [harness-input-format.md](harness-input-format.md) | 仕様 | 入力ファイル(PLIN)の形式 |
 | [state-definition.md](state-definition.md) | 仕様 | 状態・誤差状態・座標系・単位(§6 の条件1) |
 | [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
@@ -215,6 +216,7 @@ flowchart TD
 | 2026-12-31 | B のタグ確定・フェーズ2完了 | `B-v1`(`9d4fa41`)・[判定記録](gates/2026-12-31-b-tag.md) |
 | 2026-12-31 | V4 の説明を訂正し、B 変種測定と C の開発用 L3 検証、停止の根拠を記録 | `f1178c7`・`b24a331` |
 | 2026-12-31 | 変種間の規則改訂と再開、S3b の既判定維持、推定器の再判定、C 完成を承認 | `8636086`・[判定記録](gates/2026-12-31-c-complete.md#8-判定) |
+| 2026-12-31 | C の基準を固定し、最終評価用 PLIN を生成 | `C-v1`・[評価準備](phase4.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
