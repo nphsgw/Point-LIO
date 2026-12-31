@@ -1,6 +1,6 @@
 # プラン: イベントループ
 
-状態: 承認済み(2026-12-31)
+状態: 完了(2026-12-31、[完了ゲート](../../docs/gates/2026-12-31-event-loop-complete.md) 通過)
 元資料: [計画書 §6](../../docs/rust-reimplementation-verification-plan.md)、[台帳](../../docs/bug-ledger.md)、[判定基準](../../docs/metrics-preregistration.md)、[PLTRACE v6](../../docs/trace-format.md)
 
 ## 1. 概要
@@ -40,9 +40,11 @@ Rust workspace に pointlio-event-loop を追加する。依存は既存4 crate 
 ## 6. 実装順
 
 - [x] 手順1: B の条件1〜5と承認を確認した。[着手ゲート](../../docs/gates/2026-12-31-event-loop-start.md)
-- [ ] 手順2: 同期、時刻、出力と v6 記録のテストを先に追加し Red を保存する。各部品を移植する。
-- [ ] 手順3: PLIN 自走と段階の接続を実装する。合成と開発用2本で無注入対照、注入検出、再現性を検証する。
-- [ ] 手順4: 独立レビュー、最終検証、完了ゲートの判定を行う。
+- [x] 手順2: 同期、時刻、出力と v6 記録のテストを先に追加し Red を保存する。各部品を移植する。[実施記録](../records/event-loop.md)
+- [x] 手順3: PLIN 自走と段階の接続を実装する。合成と開発用2本で無注入対照、注入検出、再現性を検証する。[実施記録](../records/event-loop.md)
+- [x] 手順4: 独立レビューと最終検証を行う。[実施記録](../records/event-loop.md)
+
+手順4の後に[完了ゲート](../../docs/gates/2026-12-31-event-loop-complete.md)を判定する。
 
 ## 7. コミット前テスト実行
 
@@ -53,3 +55,11 @@ Rust workspace に pointlio-event-loop を追加する。依存は既存4 crate 
 ## 8. スコープ外
 
 ROS ノード、正準設定以外の分岐、B のバグ修正、性能最適化、全体の L3・最終評価・D。
+
+## 9. 実装と引き継ぎ
+
+基点は `04e154e`。正準設定は ID で選択し、起動スクリプトで YAML と PLIN を照合する。合成記録は対応する B の間引き間隔を使用する。BL-019 は受信件数で制限した。[実施記録](../records/event-loop.md)と[完了ゲート](../../docs/gates/2026-12-31-event-loop-complete.md)を参照。
+
+### 未検証の範囲
+
+BL-019 の72万件以上の連続走行、BL-023 の仮説の再現、BL-025・027 の配信と PCD 保存、ROS の終了処理は範囲外または未確認。正準設定以外、未使用データ、[推定器から持ち越した変種間測定](../../docs/gates/2026-12-31-estimator-complete.md)、J5・J6 の正式判定と性能・安全性評価は実施していない。B のタグ確定と C 全体の完成判定は別途行う。

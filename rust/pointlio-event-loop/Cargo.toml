@@ -1,0 +1,15 @@
+[package]
+name = "pointlio-event-loop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+pointlio-math = { path = "../pointlio-math" }
+pointlio-preprocess = { path = "../pointlio-preprocess" }
+pointlio-estimator = { path = "../pointlio-estimator" }
+pointlio-ivox = { path = "../pointlio-ivox" }
+
+[lints.rust]
+unsafe_code = "deny"

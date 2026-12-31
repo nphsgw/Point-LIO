@@ -1,3 +1,3 @@
 [workspace]
-members = ["pointlio-math", "pointlio-preprocess", "pointlio-ivox", "pointlio-estimator"]
+members = ["pointlio-math", "pointlio-preprocess", "pointlio-ivox", "pointlio-estimator", "pointlio-event-loop"]
 resolver = "3"

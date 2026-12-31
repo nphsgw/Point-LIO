@@ -11,6 +11,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pointlio-event-loop"
+version = "0.1.0"
+dependencies = [
+ "pointlio-estimator",
+ "pointlio-ivox",
+ "pointlio-math",
+ "pointlio-preprocess",
+]
+
+[[package]]
 name = "pointlio-ivox"
 version = "0.1.0"
 dependencies = [
