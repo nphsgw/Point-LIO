@@ -1,6 +1,6 @@
 # プラン: 推定器(S4i・S5・S6・S4g・S7)
 
-状態: 完了(2026-12-31、[完了ゲート](../../docs/gates/2026-12-31-estimator-complete.md) 通過)
+状態: 完了(2026-12-31、[完了ゲート](../../docs/gates/2026-12-31-estimator-complete.md) 通過、[変種測定後の再判定](../../docs/gates/2026-12-31-c-complete.md#8-判定)で完了維持)
 元資料: [範囲定義](../../docs/estimator-definition.md)、[計画書 §6](../../docs/rust-reimplementation-verification-plan.md#6-移植を始める条件移す範囲ごと)、[事前登録](../../docs/metrics-preregistration.md)、[トレース仕様](../../docs/trace-format.md)
 
 ## 1. 概要
