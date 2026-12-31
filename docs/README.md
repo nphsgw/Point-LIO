@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(B のタグ確定)
+最終更新: 2026-12-31(V0 時刻の再測定と初期姿勢の調査後、C の完成判定待ち)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -26,7 +26,7 @@
 | **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外: PLIN の生成・摂動と A の性能予備計測は実施済み。正式性能計測と MSan を持ち越し(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
 | **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
 | **フェーズ2: B の作成とテスト固定** | **完了**(全5範囲で条件1〜5 済。B-v1 確定) |
-| **フェーズ3: Rust 実装(C)** | **進行中**(5/5 範囲完了。C 全体の L3・条件4の記録・注入確認と完成判定は未了。詳細は下の「移植の範囲ごと」表) |
+| **フェーズ3: Rust 実装(C)** | **進行中**(5/5 範囲の移植済み、推定器は再判定待ち。C の L3 数値条件は通過。B 変種間の S4g・S6・S7 差により完成判定を停止。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **未着手**(C の完成待ち) |
 | **フェーズ5: D(改良 Rust)** | **未着手**(C の完成後) |
 
@@ -55,14 +55,14 @@
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
 | B のタグ | 全範囲でフェーズ2の完了条件が揃ったとき | フェーズ2の完了条件(全範囲) | [2026-12-31 B のタグ(通過)](gates/2026-12-31-b-tag.md) |
-| C の完成 | 全範囲の完了ゲートを通ったとき。通ると最終評価用のデータの封印を解く | §6 の C の完成点 | — |
+| C の完成 | 全範囲の完了ゲートを通ったとき。通ると最終評価用のデータの封印を解く | §6 の C の完成点 | [2026-12-31 C の完成(判定待ち)](gates/2026-12-31-c-complete.md) |
 | フェーズ4・5の完了 | 報告がそろったとき | 各フェーズの完了条件 | — |
 
 ## 2. 次の作業
 
 上から順に優先。状態は1節を見る。
 
-1. B-v1 の変種測定と Δ_gt 確定、C 全体の L3 非劣化・条件4の記録・Δ_gt 注入確認へ進む
+1. [C の完成ゲート](gates/2026-12-31-c-complete.md)でB 変種間の基準超過を踏まえ、推定器の再判定と初期姿勢の別調査の扱いを決める
 2. 固定クロック環境で A の正式性能計測を行う。[A の RPE 1 s と性能予備計測](a-baseline.md#rpe-1-s-の追試2026-12-29)は記録済み
 3. 計画書の残りの摂動条件を調査する。[IMU の PLIN 摂動 4 種](../agents/records/estimator.md#plin-と-rpe-の試験)は実施済み
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -71,6 +71,7 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
+- [B 変種間の S4g・S6・S7 差](../agents/records/l3.md)と S3b の別調査の扱い、C の完成判定
 - 台帳の仮説 4 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
@@ -147,6 +148,7 @@ flowchart TD
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [records/preprocess.md](../agents/records/preprocess.md) | 実施記録 | 前処理の Rust 実装の手順ごとの実行結果とレビューの経緯 |
 | [records/ivox.md](../agents/records/ivox.md) | 実施記録 | iVox の Rust 実装の手順ごとの実行結果とレビューの経緯 |
+| [records/l3.md](../agents/records/l3.md) | 実施記録 | B 変種測定と C の開発用 L3 検証 |
 | [records/event-loop.md](../agents/records/event-loop.md) | 実施記録 | Rust 自走・S9・注入試験と独立レビュー |
 | [records/estimator.md](../agents/records/estimator.md) | 実施記録 | 推定器の B 回帰検証と Rust 移植の実施記録 |
 | [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
@@ -172,6 +174,7 @@ flowchart TD
 | [gates/2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md) | 記録(ゲート) | iVox の範囲の完了ゲートの判断材料 |
 | [gates/2026-12-29-estimator-start.md](gates/2026-12-29-estimator-start.md) | 記録(ゲート) | 推定器の範囲の着手ゲートの判断材料 |
 | [gates/2026-12-31-event-loop-start.md](gates/2026-12-31-event-loop-start.md) | 記録(ゲート) | イベントループの着手判定資料 |
+| [gates/2026-12-31-c-complete.md](gates/2026-12-31-c-complete.md) | 記録(ゲート) | C の完成判定資料 |
 | [gates/2026-12-31-b-tag.md](gates/2026-12-31-b-tag.md) | 記録(ゲート) | B のタグと環境の固定 |
 | [gates/2026-12-31-event-loop-complete.md](gates/2026-12-31-event-loop-complete.md) | 記録(ゲート) | イベントループの完了判定資料 |
 | [gates/2026-12-31-estimator-complete.md](gates/2026-12-31-estimator-complete.md) | 記録(ゲート) | 推定器の範囲の完了判定資料 |
