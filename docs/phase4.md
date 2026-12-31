@@ -40,6 +40,16 @@ sed -n 's|  phase4-4d6d13b/|  |p' eval/phase4.sha256 | (cd "$stage" && sha256sum
 
 開発用と外部検証には共通の[性能測定設計 §3](../agents/plans/phase4-variable-clock.md#3-測定設計案)を適用する。外部検証に開発用の合否は適用しない。
 
+## maths-hard の較正設定
+
+[第9回改訂](metrics-preregistration.md#対象データ)に従い [専用ビルド](../eval/build_phase4.sh)に第3引数 ncd-maths-hard を付ける。出典は ~/data/slamrun/newer_college/os_imu_lidar_transforms.yaml（SHA256 f84daf669b266603e620e0240a2d60478d9301fe7746e719c48667b3e22e50e9、全コレクション共通）。点群は os_sensor、内蔵 IMU は os_imu。両者の並進を推定中の初期地図と観測更新に反映する。
+
+出力先ごとに `sha256sum -c build.sha256` を実行し、3構成の config/ncd-maths-hard.yaml が同一であることを確かめる。A・B の起動にはこの YAML を渡す。C はビルド時に同じ値を埋め込み、起動時のセンサー選択は ouster-nc-quad-easy を使う。calibration.patch の YAML 差分は開発用設定から専用設定への変更を表し、C だけ mapping.rs の定数差分も含む。通常版と計測版の差分は instrumentation.patch に分ける。開発用ランチャーでは使用しない。
+
+[公式の正解定義](https://ori-drs.github.io/newer-college-dataset/ground-truth/)は Multi-Cam で Base を使う。上記較正の os_sensor_to_base と os_imu_to_os_sensor の合成から、評価時は IMU 姿勢の右に Base → IMU の変換（単位回転、並進 [0.013, -0.012, -0.106] m）を掛ける。これは推定中の較正とは別の操作。gt_state_hard.csv の全2,438時刻は LiDAR ヘッダの3件目以降と ns 単位で一致した。推定はスキャン終端の出力時刻を保持し、行番号で対応させない。
+
+専用 YAML の SHA256 は全構成で 2b902e25780ebefc0cf97a60b2457d6f06d241cddae11530c26eeaa46a0c102b。calibration.patch は A・B が b006b49863483ca6b46addc9fd43a099d77409643191c59e97103164af8c0134、C が 3b2f61b0062db0b98eda28976ffb53b2cd973eb674cc5a0664c9b5768bede987。
+
 ## 開発用の計測手順
 
 1. [主要コマンド](../agents/commands.md)に従い外部に空の親ディレクトリを用意し、各タグの通常版と計測版を作る。イメージ ID は [ビルドスクリプト](../eval/build_phase4.sh) に固定した。build.meta、build.log、差分、実行ファイルと設定のハッシュを保存する。初回に A の10個・B の11個のオブジェクトが全てコンパイルされたことをログで確認する。今回 C++ は -O3、Rust は opt-level=3。明示的な native と fast-math 指定はない。

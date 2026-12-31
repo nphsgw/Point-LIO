@@ -2,7 +2,7 @@
 # Build a baseline and a timed executable from each immutable export.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $# == 2 && $1 =~ ^[ABC]$ ]] || { echo 'usage: build_phase4.sh A|B|C NEW_DIR' >&2; exit 2; }
+[[ ( $# == 2 || ( $# == 3 && $3 == ncd-maths-hard ) ) && $1 =~ ^[ABC]$ ]] || { echo 'usage: build_phase4.sh A|B|C NEW_DIR [ncd-maths-hard]' >&2; exit 2; }
 tag=$1-v1
 case $1 in
  A) commit=3dc49bc638a4e55c2bf25da0eed255505b660b46;;
@@ -15,7 +15,13 @@ case "$out" in "$PWD"|"$PWD/"*) exit 2;; esac
 mkdir "$out"
 image=sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5
 printf 'tag=%s\ncommit=%s\nimage=%s\n' "$tag" "$commit" "$image" >"$out/build.meta"
+extra=()
+if [[ $# == 3 ]]; then
+    printf 'dataset=%s\n' "$3" >>"$out/build.meta"
+    extra=(calibration.patch)
+fi
 git archive "$commit" | docker run --rm -i --network none -e OMP_NUM_THREADS=1 \
+ -v "$PWD/eval/maths_calibration.py:/calibrate.py:ro" \
  -v "$PWD/eval/profile_offline.py:/profile.py:ro" -v "$out:/export" "$image" bash -ec '
  . /opt/ros/noetic/setup.sh
  . /ws/devel/setup.sh
@@ -27,7 +33,11 @@ git archive "$commit" | docker run --rm -i --network none -e OMP_NUM_THREADS=1 \
  mountpoint -q "$repo" && exit 1
  if [[ -e $repo ]];then mv "$repo" /tmp/previous;fi
  mv /tmp/source "$repo"
- cp -r "$repo/eval/config/canonical" /export/config
+ if [[ $2 == ncd-maths-hard ]]; then
+    python3 -B /calibrate.py "$repo" /export "$1"
+ else
+    cp -r "$repo/eval/config/canonical" /export/config
+ fi
  if [[ $1 == C ]];then
     cd "$repo/rust"
     rustc -Vv
@@ -51,5 +61,5 @@ git archive "$commit" | docker run --rm -i --network none -e OMP_NUM_THREADS=1 \
  done >/export/instrumentation.patch
  build
  cp "$bin" /export/timed
-' _ "$1" >"$out/build.log" 2>&1
-(cd "$out"; sha256sum baseline timed config/*.yaml instrumentation.patch build.meta build.log >build.sha256)
+' _ "$1" "${3:-}" >"$out/build.log" 2>&1
+(cd "$out"; sha256sum baseline timed config/*.yaml instrumentation.patch "${extra[@]}" build.meta build.log >build.sha256)
