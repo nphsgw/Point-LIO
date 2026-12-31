@@ -68,6 +68,13 @@ class CheckDocsTest(unittest.TestCase):
         self.append("docs/spec.md", "[x](missing.md)\n")
         self.assertEqual(self.codes(), ["D1"])
 
+    def test_d1_root_readme(self):
+        self.append("docs/README.md", "[出発点](../README.md)\n")
+        self.write("README.md", "[仕様](docs/spec.md)\n")
+        self.assertEqual(self.codes(), [])
+        self.append("README.md", "[旧仕様](docs/missing.md)\n")
+        self.assertEqual(self.codes(), ["D1"])
+
     def test_d1_ignores_urls_anchors_and_code_blocks(self):
         self.append("docs/spec.md", "[a](https://example.com/x.md) [b](#top) [c](spec.md#s)\n"
                                     "```\n[d](missing.md)\n```\n")

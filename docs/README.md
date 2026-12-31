@@ -1,10 +1,17 @@
 # 現在地と文書の地図
 
-人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
+初めて動かす方は[日本語の README](../README.md)へ。比較結果を知りたい方は[検証結果の総括](verification-summary.md)から読めます。
 
-最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理)
+| 調べたいこと | このページの索引 |
+| --- | --- |
+| どの版を比較したか、何が残っているか | [進捗](#1-いまどこか)・[次の作業](#2-次の作業)・[ゲート](#ゲート) |
+| 評価を再現する方法と結果 | [計画と比較結果](#計画と比較結果)・[仕様と基準出力](#仕様と基準出力) |
+| 個々の変更をどう検証したか | [実装と検証の記録](#実装と検証の記録)・[基準を決めた経緯](#基準を決めた経緯) |
+| 開発に参加する手順 | [開発手順](#開発手順)・[主な節目](#4-主な節目とコミット)・[更新方法](#日々の更新) |
 
-目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
+**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
+
+最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理・文書の再整理)
 
 ## 1. いまどこか
 
@@ -12,7 +19,7 @@
 
 | 系統 | 状態 | 詳細 |
 | --- | --- | --- |
-| A(現状の C++) | 確定。タグ `A-v1`(`3dc49bc`) | [a-baseline.md](a-baseline.md) |
+| A(現状の C++) | 確定。タグ `A-v1`(`3dc49bc`) | [a-baseline.md](history/a-baseline.md) |
 | B(修正した C++) | 確定。タグ `B-v1`(`9d4fa41`) | 修正と決定は[台帳](bug-ledger.md) |
 | C(Rust) | 完成。タグ `C-v1`(`4d6d13b`) | [完成ゲート](gates/2026-12-31-c-complete.md) |
 | D(改良した Rust) | 完成。単一スレッド版 `bd90fd9` | [正式比較](phase5-comparison.md) |
@@ -73,6 +80,8 @@
 
 ## 3. 文書の地図
 
+仕様・計画・比較報告は `docs/` 直下、初期の計測と数学の検証資料は [history/](history/)、判定時点の記録は [gates/](gates/) にある。上流のセンサ設定や論文の情報は [upstream/README.md](upstream/README.md) に残している。
+
 ### 関係
 
 矢印は「上の文書が下の文書を決める・下の文書が上の文書の根拠になる」の向き。
@@ -118,18 +127,24 @@ flowchart TD
 - **記録**: ある日に何を実行し何が出たかの証拠。後から書き換えない
 - **履歴**: 正本へ反映するための提案(承認済み・承認待ちを含む)。理由を辿るために残す
 
+#### 計画と比較結果
+
 | 文書 | 種類 | 何のために読むか |
 | --- | --- | --- |
 | [rust-reimplementation-verification-plan.md](rust-reimplementation-verification-plan.md) | 正本 | 目的、比較の定義、評価の3層、§6 の移植を始める条件、フェーズ、決定事項 |
 | [metrics-preregistration.md](metrics-preregistration.md) | 正本 | 評価指標と計算法、B→C の合否(J1〜J6)と範囲ごとの (a, r) |
 | [bug-ledger.md](bug-ledger.md) | 正本 | B に入れる修正と、その決定 |
-| [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、最終評価用データ |
-| [verification-summary.md](verification-summary.md) | 比較報告 | 修正・移植・改良ごとの効果と限界、再現手順の入口 |
-| [phase5-comparison.md](phase5-comparison.md) | 比較報告 | C→D の処理全体・フレーム時間、最大 RSS、精度、地図、内部検査 |
-| [phase4-comparison.md](phase4-comparison.md) | 比較報告 | 3層・性能・安全性・再現性・実装コストと追加診断 |
-| [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
-| [phase4-external.md](phase4-external.md) | 実施記録 | 最終評価9本の精度・性能・地図・内部検査と記録の照合 |
+| [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag の入手先、PLIN への変換、SHA256、最終評価用データ |
 | [phase4.md](phase4.md) | 仕様 | 外部検証の対象、計測条件、準備の検証結果 |
+| [verification-summary.md](verification-summary.md) | 比較報告 | 修正・移植・改良ごとの効果と限界、再現手順の入口 |
+| [phase4-comparison.md](phase4-comparison.md) | 比較報告 | 3層・性能・安全性・再現性・実装コストと追加診断 |
+| [phase4-external.md](phase4-external.md) | 実施記録 | 最終評価9本の精度・性能・地図・内部検査と記録の照合 |
+| [phase5-comparison.md](phase5-comparison.md) | 比較報告 | C→D の処理全体・フレーム時間、最大 RSS、精度、地図、内部検査 |
+
+#### 仕様と基準出力
+
+| 文書 | 種類 | 何のために読むか |
+| --- | --- | --- |
 | [harness-input-format.md](harness-input-format.md) | 仕様 | 入力ファイル(PLIN)の形式 |
 | [state-definition.md](state-definition.md) | 仕様 | 状態・誤差状態・座標系・単位(§6 の条件1) |
 | [preprocess-definition.md](preprocess-definition.md) | 仕様 | 前処理(S2a・S2b・S3a・S3b)の入出力・演算・分岐・点の時刻と単位(§6 の条件1) |
@@ -140,37 +155,52 @@ flowchart TD
 | [golden/preprocess/README.md](../golden/preprocess/README.md) | 仕様 | 前処理のゴールデン出力の形式・出所・更新の規則 |
 | [golden/ivox/README.md](../golden/ivox/README.md) | 仕様 | iVox のゴールデン出力の形式・出所・更新の規則 |
 | [golden/estimator/README.md](../golden/estimator/README.md) | 仕様 | 推定器の部品ゴールデン出力の形式・出所・照合 |
+
+#### 実装と検証の記録
+
+| 文書 | 種類 | 何のために読むか |
+| --- | --- | --- |
 | [ros-free-harness.md](../agents/plans/ros-free-harness.md) | プラン | `pointlio_offline` とハーネスのテスト T1〜T14 |
-| [phase4-variable-clock.md](../agents/plans/phase4-variable-clock.md) | プラン | 可変クロックでの性能計測条件と統計処理 |
-| [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響、集計処理の検証、開発用の正式性能計測 |
-| [records/d-event-loop.md](../agents/records/d-event-loop.md) | 実施記録 | D の診断用検査省略・出力照合・LiDAR 区間診断 |
+| [harness-injection-validation.md](harness-injection-validation.md) | 記録 | ハーネスの判定(T1・T3・T4・T11・T13、T10・T12 の未確認分岐)が誤りを検出できること(条件5) |
+| [phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) | 記録 | フェーズ1の TSan(BL-002 再現)・ROS 経路 ASan+UBSan・MSan 制約・`cppcheck`・`clang-tidy` の実行結果 |
+| [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
+| [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [math-state.md](../agents/plans/math-state.md) | プラン | C の最初の範囲の設計と手順1〜8の記録 |
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
 | [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |
-| [ivox.md](../agents/plans/ivox.md) | プラン | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 移植の設計・検証・実装順 |
-| [event-loop.md](../agents/plans/event-loop.md) | プラン | イベントループの Rust 移植 |
-| [estimator.md](../agents/plans/estimator.md) | プラン | 推定器の Rust 移植の設計・検証・実装順 |
-| [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
-| [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
 | [records/preprocess.md](../agents/records/preprocess.md) | 実施記録 | 前処理の Rust 実装の手順ごとの実行結果とレビューの経緯 |
+| [ivox.md](../agents/plans/ivox.md) | プラン | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 移植の設計・検証・実装順 |
 | [records/ivox.md](../agents/records/ivox.md) | 実施記録 | iVox の Rust 実装の手順ごとの実行結果とレビューの経緯 |
-| [records/l3.md](../agents/records/l3.md) | 実施記録 | B 変種測定と C の開発用 L3 検証 |
-| [records/event-loop.md](../agents/records/event-loop.md) | 実施記録 | Rust 自走・S9・注入試験と独立レビュー |
+| [estimator.md](../agents/plans/estimator.md) | プラン | 推定器の Rust 移植の設計・検証・実装順 |
 | [records/estimator.md](../agents/records/estimator.md) | 実施記録 | 推定器の B 回帰検証と Rust 移植の実施記録 |
-| [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
-| [a-baseline.md](a-baseline.md) | 記録 | A の演算順の変種 V0〜V4 の幅と精度 |
-| [harness-injection-validation.md](harness-injection-validation.md) | 記録 | ハーネスの判定(T1・T3・T4・T11・T13、T10・T12 の未確認分岐)が誤りを検出できること(条件5) |
-| [phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md) | 記録 | フェーズ1の TSan(BL-002 再現)・ROS 経路 ASan+UBSan・MSan 制約・`cppcheck`・`clang-tidy` の実行結果 |
-| [fp-order-sensitivity.md](fp-order-sensitivity.md) | 記録 | ビルドフラグだけで軌跡がずれること(判定を J1〜J6 に変えた理由) |
-| [math-injection-validation.md](math-injection-validation.md) | 記録 | 数学の照合器が誤りを検出できること(条件5) |
-| [math-step6-validation.md](math-step6-validation.md) | 記録 | C の数学の範囲の検証(debug/release、libm、逆アセンブル) |
-| [math-log-l1-reproduction.md](math-log-l1-reproduction.md) | 記録 | BL-011 の発見(B も L1 を満たさない入力) |
-| [math-log-l1-basis-investigation.md](math-log-l1-basis-investigation.md) | 記録 | BL-011 の L1 の基準の根拠の調査 |
-| [bl011-b-fix-validation.md](bl011-b-fix-validation.md) | 記録 | BL-011 の B での修正と検証 |
-| [metrics-preregistration-revision-proposal.md](metrics-preregistration-revision-proposal.md) | 履歴 | J1〜J6 に組み替えた理由 |
-| [math-tolerance-proposal.md](math-tolerance-proposal.md) | 履歴 | 数学の範囲の (a, r) の導出 |
+| [event-loop.md](../agents/plans/event-loop.md) | プラン | イベントループの Rust 移植 |
+| [records/event-loop.md](../agents/records/event-loop.md) | 実施記録 | Rust 自走・S9・注入試験と独立レビュー |
+| [records/l3.md](../agents/records/l3.md) | 実施記録 | B 変種測定と C の開発用 L3 検証 |
+| [phase4-variable-clock.md](../agents/plans/phase4-variable-clock.md) | プラン | 可変クロックでの性能計測条件と統計処理 |
+| [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響、集計処理の検証、開発用の正式性能計測 |
+| [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
+| [records/d-event-loop.md](../agents/records/d-event-loop.md) | 実施記録 | D の診断用検査省略・出力照合・LiDAR 区間診断 |
+
+#### 基準を決めた経緯
+
+| 文書 | 種類 | 何のために読むか |
+| --- | --- | --- |
+| [a-baseline.md](history/a-baseline.md) | 記録 | A の演算順の変種 V0〜V4 の幅と精度 |
+| [fp-order-sensitivity.md](history/fp-order-sensitivity.md) | 記録 | ビルドフラグだけで軌跡がずれること(判定を J1〜J6 に変えた理由) |
+| [metrics-preregistration-revision-proposal.md](history/metrics-preregistration-revision-proposal.md) | 履歴 | J1〜J6 に組み替えた理由 |
+| [math-tolerance-proposal.md](history/math-tolerance-proposal.md) | 履歴 | 数学の範囲の (a, r) の導出 |
+| [math-injection-validation.md](history/math-injection-validation.md) | 記録 | 数学の照合器が誤りを検出できること(条件5) |
+| [math-step6-validation.md](history/math-step6-validation.md) | 記録 | C の数学の範囲の検証(debug/release、libm、逆アセンブル) |
+| [math-log-l1-reproduction.md](history/math-log-l1-reproduction.md) | 記録 | BL-011 の発見(B も L1 を満たさない入力) |
+| [math-log-l1-basis-investigation.md](history/math-log-l1-basis-investigation.md) | 記録 | BL-011 の L1 の基準の根拠の調査 |
+| [bl011-b-fix-validation.md](history/bl011-b-fix-validation.md) | 記録 | BL-011 の B での修正と検証 |
 | [preprocess-tolerance-proposal.md](preprocess-tolerance-proposal.md) | 履歴 | 前処理の範囲の (a, r) の導出と根拠 |
 | [ivox-tolerance-proposal.md](ivox-tolerance-proposal.md) | 履歴 | iVox の範囲の (a, r) の導出と根拠 |
+
+#### 判定記録
+
+| 文書 | 種類 | 何のために読むか |
+| --- | --- | --- |
 | [gates/template.md](gates/template.md) | ひな形 | ゲートの記録を作るとき |
 | [gates/2026-11-01-phase0-exit-phase1-cutoff.md](gates/2026-11-01-phase0-exit-phase1-cutoff.md) | 記録(ゲート) | フェーズ0の終了とフェーズ1の打ち切りの判断材料 |
 | [gates/2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md) | 記録(ゲート) | 前処理の範囲の着手の判断材料 |
@@ -184,14 +214,21 @@ flowchart TD
 | [gates/2026-12-31-b-tag.md](gates/2026-12-31-b-tag.md) | 記録(ゲート) | B のタグと環境の固定 |
 | [gates/2026-12-31-event-loop-complete.md](gates/2026-12-31-event-loop-complete.md) | 記録(ゲート) | イベントループの完了判定資料 |
 | [gates/2026-12-31-estimator-complete.md](gates/2026-12-31-estimator-complete.md) | 記録(ゲート) | 推定器の範囲の完了判定資料 |
+| [gates/2026-12-31-phase4.md](gates/2026-12-31-phase4.md) | 記録(ゲート) | フェーズ4の完了と D の設計の判断材料 |
+| [gates/2026-12-31-phase5.md](gates/2026-12-31-phase5.md) | 記録(ゲート) | フェーズ5の完了の判断材料 |
+
+#### 開発手順
+
+| 文書 | 種類 | 何のために読むか |
+| --- | --- | --- |
+| [AGENTS.md](../AGENTS.md) | ルール | 作業の開始、変更範囲、ブランチの扱い |
+| [template.md](../agents/plans/template.md) | ひな形 | 新しいプランを作るとき |
 | [commands.md](../agents/commands.md) | 手順 | 操作別のコマンド、実行環境、前提条件、避ける操作 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
 | [codex-handoff.md](../agents/codex-handoff.md)、[brief-template.md](../agents/handoff/brief-template.md) | ルール、ひな形 | Codex CLI の起動・再開と、全ツール共通の実装指示書 |
 | [workflow.md](../agents/handoff/workflow.md)、[session-template.md](../agents/handoff/session-template.md) | 手順 | 3ツールの分担・開始診断・中断と再開・実装条件・R1〜R4 |
 | [subagent-brief.md](../agents/handoff/subagent-brief.md) | ひな形 | 3ツールで共通に使う subagent への依頼書と、改善の記録 |
 | [shared-agent-config.md](../agents/records/shared-agent-config.md) | 記録 | subagent の共通設定で実行した検証と未確認の範囲 |
-
-リポジトリ直下の README.md と Log/guide.md は上流(hku-mars/Point-LIO)のもので、このプロジェクトの文書ではない。
 
 ## 4. 主な節目とコミット
 
@@ -215,7 +252,7 @@ flowchart TD
 | 2026-12-28 | フェーズ0終了ゲート通過(ハーネス差分レビュー、T1・T3・T4・T11・T13(+ T10・T12 未確認分岐)注入確認、監査の要判断 4 件確定、BL-034 起票)。フェーズ1 TSan(BL-002 再現)・ROS 経路 ASan+UBSan・`cppcheck`/`clang-tidy`。B: BL-002 を修正(`96dfdb4`、ROS 経路 TSan で Point-LIO 内データ競合 0 件(`avia` 130・`ouster` 101 姿勢、全フレーム未到達。BL-034・外部ライブラリ除く))。前処理: `(a, r)` 登録(`d2471f1`)、`golden/preprocess/` 正式書き出しと本注入確認(`f196e5e`)、台帳5件確定、着手ゲート通過。C: 前処理(`pointlio-preprocess`)を実装(`4b77f1e`) | `f215db7`・[harness-injection-validation.md](harness-injection-validation.md)、[2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md)、`ba79af3`・[phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md)、`96dfdb4`、`d2471f1`、`f196e5e`・[2026-12-22-preprocess-start.md](gates/2026-12-22-preprocess-start.md)、`4b77f1e` |
 | 2026-12-29 | C: 前処理(`pointlio-preprocess`)の完了ゲート通過(独立レビュー必須 0 件・文書監査 J1〜J8・N1〜N12 反映)。事前登録の実行機 CPU 比較境界・表記を更新(`e4592ca`)、台帳 BL-005 を `分類済み` 統一・BL-024 の C 停止方針を反映。iVox: 独立レビュー・文書監査・R3 再レビューと L1/L2 補強(`f9870b3`)、`(a, r)` 登録(`51b61c2`)、`golden/ivox/` 正式書き出しと本注入確認(`e62e05e`)、台帳 BL-021・BL-026 確定、着手ゲート通過・プラン承認 | `e4592ca`・[2026-12-28-preprocess-complete.md](gates/2026-12-28-preprocess-complete.md)、`f9870b3`・`51b61c2`・`e62e05e`・[2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) |
 | 2026-12-29 | C: iVox(`pointlio-ivox`)を実装し、完了ゲート通過。文書監査 J1〜J2・N1〜N23 の対応を確定 | [2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md)・[実施記録](../agents/records/ivox.md) |
-| 2026-12-29 | B: BL-014・BL-016 の修正と開発用 2 本での回帰。推定器の比較基準と部品ゴールデン 8 件を登録し、着手ゲート通過。A の RPE 1 s と性能予備計測、PLIN の IMU 摂動を検証 | `df40b8a`・`1c489a1`・`818a607`・`19532a8`・`8d161e5`、[着手ゲート](gates/2026-12-29-estimator-start.md)、[実施記録](../agents/records/estimator.md)、[A のベースライン](a-baseline.md) |
+| 2026-12-29 | B: BL-014・BL-016 の修正と開発用 2 本での回帰。推定器の比較基準と部品ゴールデン 8 件を登録し、着手ゲート通過。A の RPE 1 s と性能予備計測、PLIN の IMU 摂動を検証 | `df40b8a`・`1c489a1`・`818a607`・`19532a8`・`8d161e5`、[着手ゲート](gates/2026-12-29-estimator-start.md)、[実施記録](../agents/records/estimator.md)、[A のベースライン](history/a-baseline.md) |
 | 2026-12-31 | C: 推定器の完了ゲート通過。B 変種間の1ステップ測定は持ち越し | [完了ゲート](gates/2026-12-31-estimator-complete.md)・[実施記録](../agents/records/estimator.md) |
 | 2026-12-31 | イベントループ着手ゲート通過と S9 比較法の承認 | `04e154e`・[着手ゲート](gates/2026-12-31-event-loop-start.md) |
 | 2026-12-31 | C: イベントループの完了ゲート通過。全5範囲の移植完了 | [完了ゲート](gates/2026-12-31-event-loop-complete.md)・[実施記録](../agents/records/event-loop.md) |
@@ -273,7 +310,7 @@ flowchart TD
 | --- | --- |
 | D1 | 相対リンクの先のファイルが存在する(見出しへのアンカーは見ない) |
 | D2 | バッククォートで囲んだ16進の語が、このリポジトリのコミットである(ROS の md5 と、スクリプトに列挙した外部のハッシュを除く) |
-| D3 | docs/・agents/・golden/ の文書がこの文書からリンクされている(未追跡の文書も対象。この文書自身と AGENTS.md は一覧リンクの検査から除く) |
+| D3 | 直下の README.md と docs/・agents/・golden/ の文書がこの文書からリンクされている(未追跡の文書も対象。この文書自身と AGENTS.md は一覧リンクの検査から除く) |
 | D4 | この文書の「台帳N件(…)」が台帳の件数・状態と合う |
 | D5 | 事前登録の状態行の改訂回数が、改訂履歴と合う |
 | D6 | チェックの入った項目に、根拠(コミットか文書へのリンク)がある |
@@ -282,7 +319,7 @@ flowchart TD
 | D9 | `docs/` の文書の状態行が「実装中」なのに、同じ行のリンク先プランが「完了」になっていない |
 | D10 | 台帳の状態・分類案が定義された値であり、`分類済み`・`再現済み` に決定が書かれ、`仮説` に `B で直す` が入っていない |
 
-`.githooks/pre-commit` は AGENTS.md・docs/・agents/・golden/ の Markdown の変更（削除含む）をステージしたコミットで `check_docs.py` を自動実行する(有効化: `git config core.hooksPath .githooks`)。また、未マージブランチ・長期下書きゲート・滞留仮説の棚卸しには `python3 -B tests/docs/check_workspace.py`(契約テスト `tests/docs/test_check_workspace.py`)を使う。
+`.githooks/pre-commit` は README.md・AGENTS.md・docs/・agents/・golden/ の Markdown の変更（削除含む）をステージしたコミットで `check_docs.py` を自動実行する(有効化: `git config core.hooksPath .githooks`)。また、未マージブランチ・長期下書きゲート・滞留仮説の棚卸しには `python3 -B tests/docs/check_workspace.py`(契約テスト `tests/docs/test_check_workspace.py`)を使う。
 
 内容が正しいか(実績どおりか、見通しが妥当か)は検査しない。そこはゲートで人が見る。
 

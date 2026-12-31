@@ -76,7 +76,7 @@ A→C は直接比べない(要因が混ざるため)。
 
 ## 4. 合否の判定
 
-B→C の合否は、[事前登録](metrics-preregistration.md)の J1〜J6 で決める(2026-10-26 承認。理由と、改訂の時点で見ていた結果は[改訂案](metrics-preregistration-revision-proposal.md))。
+B→C の合否は、[事前登録](metrics-preregistration.md)の J1〜J6 で決める(2026-10-26 承認。理由と、改訂の時点で見ていた結果は[改訂案](history/metrics-preregistration-revision-proposal.md))。
 
 | 名前 | 対象 | 判定 |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ B→C の合否は、[事前登録](metrics-preregistration.md)の J1〜J6 で�
 | J5 発散 | C の全実行 | 発散0回 |
 | J6 正解に対する非劣化 | ouster-nc-quad-easy の各実行 | 正解に対する ATE ≤ Δ_gt + B の変種の幅 |
 
-τ を合否の境界にしない理由: avia では演算順の変種だけで ATE が 0.10 m 動く([fp-order-sensitivity.md](fp-order-sensitivity.md))。これを境界にすると、それより小さい移植の誤りを通してしまう。τ・RPE・Chamfer は感度分析として報告する。
+τ を合否の境界にしない理由: avia では演算順の変種だけで ATE が 0.10 m 動く([fp-order-sensitivity.md](history/fp-order-sensitivity.md))。これを境界にすると、それより小さい移植の誤りを通してしまう。τ・RPE・Chamfer は感度分析として報告する。
 
 ## 5. 内部トレースの要件
 

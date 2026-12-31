@@ -217,7 +217,7 @@ ROS 経路から変えずに引き継ぐ挙動(確認済み。いずれもコー
 要確認(人の判断が必要):
 
 - 事前登録の「スレッド数(`MP_PROC_NUM`)を固定して記録する」「A は既定値と1スレッド」の扱い。`MP_PROC_NUM` はコードで使われていない。手順0の `OMP_NUM_THREADS` の実測を添えて報告し、改訂するか(承認と専用コミット)を決める。→ 2026-10-26 の事前登録 2 回目改訂で解消済み([metrics-preregistration.md](../../docs/metrics-preregistration.md))
-- 事前登録の τ の扱い(このプランの範囲外。A のベースラインを取る前までに判断)。A も決定的なら τ は 0 近傍になり、規則5のもとでは B→C(浮動小数の演算順が違う)はほぼ確実に不通過になる。規則5のまま進めるか、改訂するか。改訂する場合は、手順0で τ の見込みが実質的に見えていることを明記する。2026-10-26 の代理実験([fp-order-sensitivity.md](../../docs/fp-order-sensitivity.md))で、A を `-march=native` でビルドしただけで ATE が τ の 1e13 倍以上になった。規則5のままでは B→C はほぼ確実に不通過になる。→ 2026-10-26 の事前登録 2 回目改訂で解消済み([metrics-preregistration.md](../../docs/metrics-preregistration.md))
+- 事前登録の τ の扱い(このプランの範囲外。A のベースラインを取る前までに判断)。A も決定的なら τ は 0 近傍になり、規則5のもとでは B→C(浮動小数の演算順が違う)はほぼ確実に不通過になる。規則5のまま進めるか、改訂するか。改訂する場合は、手順0で τ の見込みが実質的に見えていることを明記する。2026-10-26 の代理実験([fp-order-sensitivity.md](../../docs/history/fp-order-sensitivity.md))で、A を `-march=native` でビルドしただけで ATE が τ の 1e13 倍以上になった。規則5のままでは B→C はほぼ確実に不通過になる。→ 2026-10-26 の事前登録 2 回目改訂で解消済み([metrics-preregistration.md](../../docs/metrics-preregistration.md))
 
 要確認(実装中に確定):
 

@@ -16,9 +16,43 @@ bag から `eval/extract_input.py`(`add3cf1`)で作る、ファイル駆動の�
 | avia-quick-shack | `avia-quick-shack.plin` | 227,384,568 B | `cf90642183710ed725a3402296796eceec53088d77b362da2c38b2b1a404ac29` |
 | ouster-nc-quad-easy | `ouster-nc-quad-easy.plin` | 12,533,559,299 B | `571d5063f5121b7e745f1f8843a92a01a735734a1be7eafaa641638db0cd5a59` |
 
+### Avia の bag を PLIN に変換する
+
+[環境の準備](../README.md#環境の準備とテスト)を終えたら、リポジトリ直下で次のコマンドを実行する。すでに PLIN がある場合は変換を省き、上の表と SHA256 を照合して[ファイルから実行する](../README.md#ファイルから実行する)へ進む。
+
+1. bag の SHA256 を冒頭の表の `avia-quick-shack` と照合する。**一致しなければ中止する**。`extract_input.py` 自体はハッシュを検査しない。
+
+   ```bash
+   sha256sum "$HOME/data/slamrun/avia/2020-09-16-quick-shack.bag"
+   ```
+
+2. 一時ディレクトリに抽出し、出力の SHA256 を表示する。Docker には入力とリポジトリを読み取り専用で渡す。
+
+   ```bash
+   mkdir -p "$HOME/data/slamrun-input" &&
+     tmp=$(mktemp -d "$HOME/data/slamrun-input/avia.XXXXXX") &&
+     docker run --rm --user "$(id -u):$(id -g)" \
+       -v "$PWD:/ws/src/point_lio:ro" -v "$HOME/data/slamrun:/data:ro" \
+       -v "$tmp:/input" point-lio-noetic bash -c '
+         . /opt/ros/noetic/setup.sh && . /ws/devel/setup.sh &&
+         python3 /ws/src/point_lio/eval/extract_input.py \
+           /data/avia/2020-09-16-quick-shack.bag \
+           /ws/src/point_lio/eval/config/canonical/avia-quick-shack.yaml \
+           /input/avia-quick-shack.plin' &&
+     sha256sum "$tmp/avia-quick-shack.plin"
+   ```
+
+3. 上の **PLIN の表**と一致した場合だけ、同じシェルで配置する。配置先がすでにあれば `ln` は上書きせずに失敗する。その場合は既存ファイルの SHA256 を確認する。
+
+   ```bash
+   ln -T "$tmp/avia-quick-shack.plin" "$HOME/data/slamrun-input/avia-quick-shack.plin" &&
+     unlink "$tmp/avia-quick-shack.plin" &&
+     rmdir "$tmp"
+   ```
+
 ## 出所
 
-- avia-quick-shack: FAST-LIO 公開の Avia bag(Google Drive `1YqxHuDKzWUcda80QKBV61lXI86TXsGjP`)。取得日 2026-10-21。
+- avia-quick-shack: FAST-LIO 公開の [Avia bag（Google Drive）](https://drive.google.com/open?id=1YqxHuDKzWUcda80QKBV61lXI86TXsGjP)。取得日 2026-10-21。
 - ouster-nc-quad-easy: Newer College Dataset(collection 1, quad-easy)。取得元・取得日は未記録(`.sha256` は同ディレクトリに保存済み)。
 
 ## 注意

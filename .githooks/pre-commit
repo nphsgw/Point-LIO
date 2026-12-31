@@ -9,7 +9,7 @@ staged=$(git diff --cached --name-only --diff-filter=ACMRD)
 need_docs_check=0
 while IFS= read -r path; do
   case "$path" in
-    AGENTS.md|docs/*.md|agents/*.md|golden/*.md)
+    README.md|AGENTS.md|docs/*.md|agents/*.md|golden/*.md)
       need_docs_check=1
       ;;
   esac

@@ -156,7 +156,7 @@ TEST(So3Log, InvertsExp)
 }
 
 // BL-011: rounded input R amplified trace error in the acos-based normal path.
-// Fixed bits from docs/math-log-l1-reproduction.md; retain the original 1e-12.
+// Fixed bits from docs/history/math-log-l1-reproduction.md; retain the original 1e-12.
 TEST(So3Log, InvertsRoundedRotationBL011)
 {
     auto from_bits = [](uint64_t bits) {

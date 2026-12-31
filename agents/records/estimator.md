@@ -21,7 +21,7 @@ BL-014 の初回 R3 で本番経路の回帰を検出できない指摘を受け
 ## PLIN と RPE の試験
 
 - PLIN の追加契約テストは実装前に終了 1、実装後に 90/90 通過。入力ファイルの同一時刻 IMU、欠落、静止サンプルと有限値の摂動を生成し、出力のレコード数・長さ・変更位置を確認した。`plin-red-contract/` と `plin-green-contract/`。
-- RPE 1 s は承認済みの[評価方法](../../docs/metrics-preregistration.md#精度の指標)で集計した。解析解の 4 テストを通過。A の既存軌跡での算出は [A のベースライン](../../docs/a-baseline.md)に記録した。`rpe-green/` と `rpe-A-v1/`。
+- RPE 1 s は承認済みの[評価方法](../../docs/metrics-preregistration.md#精度の指標)で集計した。解析解の 4 テストを通過。A の既存軌跡での算出は [A のベースライン](../../docs/history/a-baseline.md)に記録した。`rpe-green/` と `rpe-A-v1/`。
 
 ## 固定 B の部品基準と数値の確認
 

@@ -1,10 +1,10 @@
 # 演算順の感度の確認(B→C が規則5で通るかの検証)
 
-実施日: 2026-10-26。事前登録([metrics-preregistration.md](metrics-preregistration.md))の改訂を判断するための材料。この文書は事前登録を変えない。
+実施日: 2026-10-26。事前登録([metrics-preregistration.md](../metrics-preregistration.md))の改訂を判断するための材料。この文書は事前登録を変えない。
 
 ## 問い
 
-A は同じ入力・同じバイナリで決定的(44回すべてビット一致、[ros-free-harness.md](../agents/plans/ros-free-harness.md) §2)なので、事前登録の τ はほぼ0になる。規則5(下限なし)のままだと、浮動小数の演算順が C++ と違う Rust(C)は、正しく移植しても不通過になるか。
+A は同じ入力・同じバイナリで決定的(44回すべてビット一致、[ros-free-harness.md](../../agents/plans/ros-free-harness.md) §2)なので、事前登録の τ はほぼ0になる。規則5(下限なし)のままだと、浮動小数の演算順が C++ と違う Rust(C)は、正しく移植しても不通過になるか。
 
 ## 方法
 

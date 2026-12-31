@@ -1,184 +1,121 @@
-# Point-LIO
-## Point-LIO: Robust High-Bandwidth Lidar-Inertial Odometry
+# Point-LIO の C++ 実装と Rust 移植の比較
 
-## 1. Introduction
+Point-LIO は、LiDAR の点群と IMU の加速度・角速度から、センサの位置と姿勢を推定し、周囲の地図を作ります。このリポジトリでは、地図に iVox を使う C++ 版を Rust に移植し、同じ観測データで軌跡の精度、処理時間、メモリ使用量、安全性を検証しています。
 
-<div align="center">
-    <div align="center">
-        <img src="https://github.com/hku-mars/Point-LIO/raw/master/image/toc4.png" width = 75% >
-    </div>
-    <font color=#a0a0a0 size=2>The framework and key points of the Point-LIO.</font>
-</div>
+| 目的 | 読むところ |
+| --- | --- |
+| データを用意せずに動作を確かめる | [環境の準備とテスト](#環境の準備とテスト) |
+| 記録済みのセンサデータから軌跡を得る | [C++ で ROS bag を再生する](#ros-bag-を再生する) |
+| 同じ入力を C++ と Rust に渡す | [ファイルから実行する](#ファイルから実行する) |
+| 移植や最適化の効果と限界を知る | [検証結果の総括](docs/verification-summary.md) |
+| 実装や検証の根拠をたどる | [文書一覧と進捗](docs/README.md) |
 
-**New features:**
-1. high odometry output frequency, 4k-8kHz.
-2. robust to IMU saturation and severe vibration, and other aggressive motions (75 rad/s in our test).
-3. no motion distortion.
-4. computationally efficient, robust, versatile on public datasets with general motions. 
-5. As a LiDAR odometry, Point-LIO could be used in various autonomous tasks, such as trajectory planning, control, and perception, especially in cases involving very fast ego-motions (e.g., in the presence of severe vibration and high angular or linear velocity) or requiring high-rate odometry output and mapping (e.g., for high-rate feedback control and perception).
+## 環境の準備とテスト
 
-**Important notes:**
+Linux（x86-64）、Git、Bash、Docker を使います。ROS 1 Noetic とビルドツールはコンテナ内で動きます。初回のイメージ作成と C++ の全体ビルドにはネットワーク接続が必要です。
 
-A. Please make sure the IMU and LiDAR are **Synchronized**, that's important.
-
-B. Please obtain the saturation values of your used IMU (i.e., accelerator and gyroscope), and the units of the accelerator of your used IMU, then modify the .yaml file according to those settings, including values of 'satu_acc', 'satu_gyro', 'acc_norm'. That's improtant.
-
-C. The warning message "Failed to find match for field 'time'." means the timestamps of each LiDAR points are missed in the rosbag file. That is important because Point-LIO processes at the sampling time of each LiDAR point.
-
-D. We recommend to set the **extrinsic_est_en** to false if the extrinsic is given. As for the extrinsic initiallization, please refer to our recent work: [**Robust and Online LiDAR-inertial Initialization**](https://github.com/hku-mars/LiDAR_IMU_Init).
-
-E. If a high odometry output frequency without downsample is required, set ``` publish_odometry_without_downsample ``` as true. Then the warning message of tf "TF_REPEATED_DATA" will pop up in the terminal window, because the time interval between two publish odometery is too small. The following command could be used to suppress this warning to a smaller frequency:
-
-in your catkin_ws/src,
-
-git clone --branch throttle-tf-repeated-data-error git@github.com:BadgerTechnologies/geometry2.git
-
-Then rebuild, source setup.bash, run and then it should be reduced down to once every 10 seconds. If 10 seconds is still too much log output then change the ros::Duration(10.0) to 10000 seconds or whatever you like.
-
-F. If you want to use Point-LIO without imu, set the "imu_en" as false, and provide a predefined value of gavity in "gravity_init" as true as possible in the yaml file, and keep the "use_imu_as_input" as 0.
-
-## **1.1. Developers:**
-The codes of this repo are contributed by:
-[Dongjiao He (贺东娇)](https://github.com/Joanna-HE) and [Wei Xu (徐威)](https://github.com/XW-HKU)
-
-
-## **1.2. Related paper**
-Our paper is published on Advanced Intelligent Systems(AIS). [Point-LIO](https://onlinelibrary.wiley.com/doi/epdf/10.1002/aisy.202200459), DOI: 10.1002/aisy.202200459
-
-
-## **1.3. Related video**
-Our accompany video is available on **YouTube**.
-<div align="center">
-    <a href="https://youtu.be/oS83xUs42Uw" target="_blank"><img src="https://github.com/hku-mars/Point-LIO/raw/master/image/final.png" width=60% /></a>
-</div>
-
-## 2. What can Point-LIO do?
-### 2.1 Simultaneous LiDAR localization and mapping (SLAM) without motion distortion
-
-### 2.2 Produce high odometry output frequence and high bandwidth
-
-### 2.3 SLAM with aggressive motions even the IMU is saturated
-
-# **3. Prerequisites**
-
-## **3.1 Ubuntu and [ROS](https://www.ros.org/)**
-We tested our code on Ubuntu20.04 with noetic. Ubuntu18.04 and lower versions have problems of environments to support the Point-LIO, try to avoid using Point-LIO in those systems. Additional ROS package is required:
-```
-sudo apt-get install ros-xxx-pcl-conversions
+```bash
+git clone --branch dev https://github.com/nphsgw/Point-LIO.git
+cd Point-LIO
 ```
 
-## **3.2 Eigen**
-Following the official [Eigen installation](eigen.tuxfamily.org/index.php?title=Main_Page), or directly install Eigen by:
-```
-sudo apt-get install libeigen3-dev
-```
+以下はリポジトリ直下で実行します。手元の Docker イメージに応じて準備を選びます。
 
-## **3.3 livox_ros_driver**
-Follow [livox_ros_driver Installation](https://github.com/Livox-SDK/livox_ros_driver).
+- **初めて C++ 環境を作る場合**は次のコマンドでビルドします。[パッケージ一覧](docker/packages.lock)との照合に成功すると `ok:` が表示されます。差分が出た場合はそこで止めてください。
 
-*Remarks:*
-- Since the Point-LIO supports Livox serials LiDAR, so the **livox_ros_driver** must be installed and **sourced** before run any Point-LIO luanch file.
-- How to source? The easiest way is add the line ``` source $Licox_ros_driver_dir$/devel/setup.bash ``` to the end of file ``` ~/.bashrc ```, where ``` $Licox_ros_driver_dir$ ``` is the directory of the livox ros driver workspace (should be the ``` ws_livox ``` directory if you completely followed the livox official document).
+  ```bash
+  docker build -t point-lio-noetic -f docker/Dockerfile docker &&
+    docker/check_packages.sh
+  ```
 
-## 4. Build
-Clone the repository and catkin_make:
+- **固定イメージがある場合**は作り直さず、次のコマンドで `:latest` と `:pinned` の ID が一致することを確認してください。
 
-```
-    cd ~/$A_ROS_DIR$/src
-    git clone https://github.com/hku-mars/Point-LIO.git
-    cd Point-LIO
-    git submodule update --init
-    cd ../..
-    catkin_make
-    source devel/setup.bash
-```
-- Remember to source the livox_ros_driver before build (follow 3.3 **livox_ros_driver**)
-- If you want to use a custom build of PCL, add the following line to ~/.bashrc
-```export PCL_ROOT={CUSTOM_PCL_PATH}```
+  ```bash
+  docker image inspect --format '{{.Id}}' point-lio-noetic:latest point-lio-noetic:pinned
+  ```
 
-## 5. Directly run
+### データ不要のテスト
 
-### 5.1 For Avia
-Connect to your PC to Livox Avia LiDAR by following  [Livox-ros-driver installation](https://github.com/Livox-SDK/livox_ros_driver), then
-```
-    cd ~/$Point_LIO_ROS_DIR$
-    source devel/setup.bash
-    roslaunch point_lio mapping_avia.launch
-    roslaunch livox_ros_driver livox_lidar_msg.launch
-```
-- For livox serials, Point-LIO only support the data collected by the ``` livox_lidar_msg.launch ``` since only its ``` livox_ros_driver/CustomMsg ``` data structure produces the timestamp of each LiDAR point which is very important for Point-LIO. ``` livox_lidar.launch ``` can not produce it right now.
-- If you want to change the frame rate, please modify the **publish_freq** parameter in the [livox_lidar_msg.launch](https://github.com/Livox-SDK/livox_ros_driver/blob/master/livox_ros_driver/launch/livox_lidar_msg.launch) of [Livox-ros-driver](https://github.com/Livox-SDK/livox_ros_driver) before make the livox_ros_driver pakage.
+C++ の回転計算や状態推定のテストを実行します。スクリプトがビルドも行います。
 
-### 5.2 For Livox serials with external IMU
-
-mapping_avia.launch theratically supports mid-70, mid-40 or other livox serial LiDAR, but need to setup some parameters befor run:
-
-Edit ``` config/avia.yaml ``` to set the below parameters:
-
-1. LiDAR point cloud topic name: ``` lid_topic ```
-2. IMU topic name: ``` imu_topic ```
-3. Translational extrinsic: ``` extrinsic_T ```
-4. Rotational extrinsic: ``` extrinsic_R ``` (only support rotation matrix)
-- The extrinsic parameters in Point-LIO is defined as the LiDAR's pose (position and rotation matrix) in IMU body frame (i.e. the IMU is the base frame). They can be found in the official manual.
-5. Saturation value of IMU's accelerator and gyroscope: ```satu_acc```, ```satu_gyro```
-6. The norm of IMU's acceleration according to unit of acceleration messages: ``` acc_norm ```
-
-### 5.3 For Velodyne or Ouster (Velodyne as an example)
-
-Step A: Setup before run
-
-Edit ``` config/velodyne.yaml ``` to set the below parameters:
-
-1. LiDAR point cloud topic name: ``` lid_topic ```
-2. IMU topic name: ``` imu_topic ``` (both internal and external, 6-aixes or 9-axies are fine)
-3. Set the parameter ```timestamp_unit``` based on the unit of **time** (Velodyne) or **t** (Ouster) field in PoindCloud2 rostopic
-4. Line number (we tested 16, 32 and 64 line, but not tested 128 or above): ``` scan_line ```
-5. Translational extrinsic: ``` extrinsic_T ```
-6. Rotational extrinsic: ``` extrinsic_R ``` (only support rotation matrix)
-- The extrinsic parameters in Point-LIO is defined as the LiDAR's pose (position and rotation matrix) in IMU body frame (i.e. the IMU is the base frame).
-7. Saturation value of IMU's accelerator and gyroscope: ```satu_acc```, ```satu_gyro```
-8. The norm of IMU's acceleration according to unit of acceleration messages: ``` acc_norm ```
-
-Step B: Run below
-```
-    cd ~/$Point_LIO_ROS_DIR$
-    source devel/setup.bash
-    roslaunch point_lio mapping_velody16.launch
+```bash
+tests/math/run_math_tests.sh
 ```
 
-Step C: Run LiDAR's ros driver or play rosbag.
+Rust のテストには `point-lio-rust` を使います。初回の作成には、[作成スクリプト](docker/build_rust_image.sh)が指定する ID の `point-lio-noetic:pinned` が必要です。新しくビルドした C++ イメージにタグを付けても ID は変わりません。固定イメージがない場合も、C++ のテストと実行は試せます。
 
-### 5.4 PCD file save
-
-Set ``` pcd_save_enable ``` in launchfile to ``` 1 ```. All the scans (in global frame) will be accumulated and saved to the file ``` Point-LIO/PCD/scans.pcd ``` after the Point-LIO is terminated. ```pcl_viewer scans.pcd``` can visualize the point clouds.
-
-*Tips for pcl_viewer:*
-- change what to visualize/color by pressing keyboard 1,2,3,4,5 when pcl_viewer is running. 
-```
-    1 is all random
-    2 is X values
-    3 is Y values
-    4 is Z values
-    5 is intensity
+```bash
+# 固定の C++ イメージがあり、Rust イメージがない場合に一度だけ実行
+docker/build_rust_image.sh
 ```
 
-# **6. Examples**
+```bash
+rust/run.sh test --release --locked --offline
+```
 
-The example datasets could be downloaded through [onedrive](https://connecthkuhk-my.sharepoint.com/:f:/g/personal/hdj65822_connect_hku_hk/EmRJYy4ZfAlMiIJ786ogCPoBcGQ2BAchuXjE5oJQjrQu0Q?e=igu44W). Pay attention that if you want to test on racing_drone.bag, [0.0, 9.810, 0.0] should be input in 'mapping/gravity_init' in avia.yaml, and set the 'start_in_aggressive_motion' as true in the yaml. Because this bag start from a high speed motion. And for PULSAR.bag, we change the measuring range of the gyroscope of the built-in IMU to 17.5 rad/s. Therefore, when you test on this bag, please change 'satu_gyro' to 17.5 in avia.yaml.
+## ROS bag を再生する
 
-## **6.1. Example-1: SLAM on datasets with aggressive motions where IMU is saturated**
-<div align="center">
-<img src="https://github.com/hku-mars/Point-LIO/raw/master/image/example1.gif"  width="40%" />
-<img src="https://github.com/hku-mars/Point-LIO/raw/master/image/example2.gif"  width="54%" />
-</div>
+C++ 版で約50秒の Livox Avia の記録を再生します。bag はリポジトリに含まれません。[評価データの出所](docs/evaluation-data.md#出所)から取得し、次の場所に置いてください。
 
-## **6.2. Example-2: Application on FPV and PULSAR**
-<div align="center">
-<img src="https://github.com/hku-mars/Point-LIO/raw/master/image/example3.gif"  width="58%" />
-<img src="https://github.com/hku-mars/Point-LIO/raw/master/image/example4.gif"  width="35%" />
-</div>
+```text
+~/data/slamrun/avia/2020-09-16-quick-shack.bag
+```
 
-PULSAR is a self-rotating UAV actuated by only one motor, [PULSAR](https://github.com/hku-mars/PULSAR)
+次のコマンドで入力の SHA256 を照合し、ビルド、ROS の起動、bag の再生、軌跡の保存まで行います。結果は毎回、新しいディレクトリに保存します。
 
-## 7. Contact us
-If you have any questions about this work, please feel free to contact me <hdj65822ATconnect.hku.hk> and Dr. Fu Zhang <fuzhangAThku.hk> via email.
+```bash
+mkdir -p "$HOME/data/slamrun-runs" &&
+  run=$(mktemp -d "$HOME/data/slamrun-runs/avia.XXXXXX") &&
+  eval/run_cpp.sh avia-quick-shack "$run"
+```
+
+成功すると `done:` に続いて軌跡ファイルのパスが表示されます。`traj.tum` の各行は時刻、位置、姿勢の順（`秒 x y z qx qy qz qw`）です。登録した点群は `cloud.bag`、実行条件は `meta.txt` に残ります。実時間で再生するため、性能の計測には[評価手順](docs/phase4.md)を使います。
+
+Ouster OS0-128 では[データ一覧](docs/evaluation-data.md)に従って bag を配置し、実行時の ID を `ouster-nc-quad-easy` に替えます。[評価用の起動ファイル](eval/launch/run_ouster_nc.launch)が走査線数を128に設定します。
+
+## ファイルから実行する
+
+ROS を起動せずに処理するには、bag から LiDAR と IMU の記録を抽出した **PLIN** ファイルを使います。[Avia の変換手順](docs/evaluation-data.md#avia-の-bag-を-plin-に変換する)に従い、`~/data/slamrun-input/avia-quick-shack.plin` を用意します。
+
+以下は個別に実行できます。入力の SHA256 が一致しない場合は中止してください。
+
+```bash
+# C++
+mkdir -p "$HOME/data/slamrun-runs" &&
+  run=$(mktemp -d "$HOME/data/slamrun-runs/cpp.XXXXXX") &&
+  OMP_NUM_THREADS=1 eval/run_offline.sh avia-quick-shack "$run"
+```
+
+```bash
+# Rust（off は内部トレースの記録を無効化）
+mkdir -p "$HOME/data/slamrun-runs" &&
+  run=$(mktemp -d "$HOME/data/slamrun-runs/rust.XXXXXX") &&
+  rust/run_event_loop.sh avia-quick-shack "$run/output" off
+```
+
+C++ 版の出力先は `$run`、Rust 版は `$run/output` です。Rust 版は出力先を新規作成するため、存在しないディレクトリを指定します。[実行スクリプト](rust/run_event_loop.sh)は Rust イメージの ID と設定ファイルも照合します。どちらの実装も `traj.tum`、`odom.bin`、`cloud.bin`、`cloud_frames.txt` を出力します。[出力形式](src/offline_output.h)で各項目を確認できます。
+
+## 比較の読み方
+
+上の実行例はチェックアウト中のコードを使います。移植直後の Rust 版はタグ `C-v1`、単一スレッドで改良した版はコミット `bd90fd9` です。検証結果を再現する場合は、[総括の再現手順](docs/verification-summary.md#再現するには)にある版と条件を使います。
+
+| 比較 | 調べる変更 |
+| --- | --- |
+| A → B | 基準の C++ 版に[台帳](docs/bug-ledger.md)で承認したバグ修正を適用 |
+| B → C | 修正後のアルゴリズムと演算順を保って Rust に移植。数値ライブラリやメモリ配置、探索順による差も含む |
+| C → D | Rust 版の内部記録や近傍探索などを単一スレッドで最適化 |
+
+## リポジトリの構成
+
+| 場所 | 内容 |
+| --- | --- |
+| [src/](src/)・[include/](include/) | C++ 本体。入口は [ROS ノード](src/laserMapping_node.cpp)と[ファイル駆動版](src/offline_main.cpp) |
+| [rust/](rust/) | 数学、前処理、iVox、推定器、[イベントループ](rust/pointlio-event-loop/)の各クレート |
+| [config/](config/)・[launch/](launch/)・[rviz_cfg/](rviz_cfg/) | センサ別の ROS 設定、起動、可視化 |
+| [docker/](docker/)・[eval/](eval/) | ビルド環境、[比較用の設定](eval/config/canonical/)、データ変換、実行、集計 |
+| [tests/](tests/)・[golden/](golden/) | テストと照合用の基準出力 |
+| [docs/](docs/README.md)・[agents/](agents/README.md) | 検証計画・仕様・結果と、開発手順・[コマンド一覧](agents/commands.md) |
+
+## 出典とライセンス
+
+上流の Point-LIO は Dongjiao He と Wei Xu が開発しました。[原論文](https://doi.org/10.1002/aisy.202200459)、[上流リポジトリ](https://github.com/hku-mars/Point-LIO)、[上流の英語版 README](docs/upstream/README.md)、[ライセンス](LICENSE)も参照してください。

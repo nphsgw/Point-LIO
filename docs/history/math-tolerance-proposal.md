@@ -1,6 +1,6 @@
 # 数学と状態の表現の基準(登録案)
 
-状態: **承認済み(2026-10-30、人の判断)**。[事前登録](metrics-preregistration.md)の付録に登録した。この文書は導いた根拠の詳細。範囲は[計画書](rust-reimplementation-verification-plan.md) §6 の「数学と状態の表現」。この範囲の L2 は、ゴールデン出力(`golden/math`、13部品)との照合とする(2026-10-30 の決定)。
+状態: **承認済み(2026-10-30、人の判断)**。[事前登録](../metrics-preregistration.md)の付録に登録した。この文書は導いた根拠の詳細。範囲は[計画書](../rust-reimplementation-verification-plan.md) §6 の「数学と状態の表現」。この範囲の L2 は、ゴールデン出力(`golden/math`、13部品)との照合とする(2026-10-30 の決定)。
 
 ## 1. 前提
 

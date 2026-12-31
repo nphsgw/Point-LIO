@@ -1,6 +1,6 @@
 # A のベースライン(演算順の変種 V0〜V4)
 
-実施日: 2026-10-26。計画書のフェーズ0の項目4。[事前登録](metrics-preregistration.md)の「演算順の変種と感度分析」の1〜5を、A についてファイル駆動(`pointlio_offline`)で行った。ここで求める τ・RPE・Chamfer は感度分析で、合否には使わない。判定 J6 の Δ_gt と余裕は B の変種から求めるので、下の正解に対する ATE は A の値である。
+実施日: 2026-10-26。計画書のフェーズ0の項目4。[事前登録](../metrics-preregistration.md)の「演算順の変種と感度分析」の1〜5を、A についてファイル駆動(`pointlio_offline`)で行った。ここで求める τ・RPE・Chamfer は感度分析で、合否には使わない。判定 J6 の Δ_gt と余裕は B の変種から求めるので、下の正解に対する ATE は A の値である。
 
 ## 条件
 
@@ -99,7 +99,7 @@ V0 の各実行の、中央値実行に対する値の範囲: ATE 6.602e-15〜6.
 
 ## RPE 1 s の追試(2026-12-29)
 
-[事前登録の RPE 1 s](metrics-preregistration.md#精度の指標)に従って、既存の各 V0 10 実行を集計した。評価対象は `~/data/slamrun-runs/a-variants-ab0d966/V0/<ID>/run01〜run10/traj.tum`。Avia は同じディレクトリの `run01/traj.tum` を参照に使い、Ouster は[評価データ](evaluation-data.md)の `gt-nc-quad-easy.csv` を `--reference-ncd` 付きで使った。入力の一覧は保存先の `inputs.tsv` に記録した。
+[事前登録の RPE 1 s](../metrics-preregistration.md#精度の指標)に従って、既存の各 V0 10 実行を集計した。評価対象は `~/data/slamrun-runs/a-variants-ab0d966/V0/<ID>/run01〜run10/traj.tum`。Avia は同じディレクトリの `run01/traj.tum` を参照に使い、Ouster は[評価データ](../evaluation-data.md)の `gt-nc-quad-easy.csv` を `--reference-ncd` 付きで使った。入力の一覧は保存先の `inputs.tsv` に記録した。
 
 | 開発用データ | 比較対象 | 1 実行あたりの組 | 並進 RMSE [m] | 回転 RMSE [deg] |
 | --- | --- | ---: | ---: | ---: |

@@ -15,7 +15,7 @@ Checks (docs/README.md section 5 lists what each one means):
   D8  docs/README.md 最終更新 is not older than milestone/gate dates
   D9  spec status lines do not claim 実装中 for a completed plan
   D10 ledger rows use valid states/categories and consistent decision fields
-Upstream documents (README.md, Log/, include/) are not checked.
+Documents under Log/ and include/ are not checked.
 """
 import argparse
 from pathlib import Path
@@ -57,7 +57,7 @@ def project_documents(root):
     out = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "--others",
                           "--exclude-standard", "*.md"],
                          capture_output=True, text=True, check=True).stdout.split()
-    keep = ("AGENTS.md",)
+    keep = ("README.md", "AGENTS.md")
     prefixes = ("docs/", "agents/", "golden/")
     return sorted(p for p in out if p in keep or p.startswith(prefixes))
 

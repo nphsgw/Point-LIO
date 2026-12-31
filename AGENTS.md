@@ -15,7 +15,7 @@ Point-LIO(LiDAR-慣性オドメトリ。本リポジトリは grid-map 付きの
 
 ## 技術スタックと構成
 
-C++14 / ROS1(catkin)/ Eigen3 / PCL 1.8 / OpenMP(任意)。READMEの動作確認環境は Ubuntu 20.04 + noetic。地図は ikd-tree ではなく iVox。状態推定は IKFoM(MTK)。
+C++14 / ROS1(catkin)/ Eigen3 / PCL 1.8 / OpenMP(任意)。[上流の README](docs/upstream/README.md) の動作確認環境は Ubuntu 20.04 + noetic。地図は ikd-tree ではなく iVox。状態推定は IKFoM(MTK)。
 
 | パス | 責務 |
 | --- | --- |
