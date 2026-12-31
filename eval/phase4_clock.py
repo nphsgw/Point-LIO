@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import random
 import re
+import shutil
 import statistics
 import struct
 import subprocess
@@ -16,6 +17,23 @@ import time
 ORDER = 'ABC CBA BCA ACB CAB BAC ABC BCA CAB CBA'.split()
 METRICS = ('frame_ms_p50', 'frame_ms_p95', 'frame_ms_p99', 'max_rss_kib', 'cpu_percent')
 CPU = Path('/sys/devices/system/cpu')
+
+
+MATHS = 'ncd-maths-hard'
+EXTERNAL = [f'glim-flatwall-{i:02}' for i in range(1, 9)] + [MATHS]
+MATHS_CONFIG = '2b902e25780ebefc0cf97a60b2457d6f06d241cddae11530c26eeaa46a0c102b'
+CPP_PATCH = 'b006b49863483ca6b46addc9fd43a099d77409643191c59e97103164af8c0134'
+RUST_PATCH = '3b2f61b0062db0b98eda28976ffb53b2cd973eb674cc5a0664c9b5768bede987'
+AVIA_CONFIG = '83c80ba78dec4110e41f40876060a855d2ad47d1ac0dbe5760a4d330c6c1731e'
+
+
+def select_input(a):
+    if a.action == 'external':
+        a.sensor = 'ouster-nc-quad-easy' if a.dataset == MATHS else 'avia-quick-shack'
+        a.config = MATHS if a.dataset == MATHS else a.sensor
+        return Path('phase4-4d6d13b') / (a.dataset + '.plin')
+    a.config = a.sensor
+    return Path(a.sensor + '.plin')
 
 
 def schedule(mode):
@@ -150,7 +168,7 @@ def command(a, run, v, group, initial):
             '-v', f'{a.input}:/input:ro', '-v', f'{a.root/v}:/binset:ro', '-v', f'{run}:/out',
             '-v', f'{Path(__file__).resolve().with_name("profile_offline.py")}:/profile.py:ro',
             a.image, 'bash', '-ec', '. /opt/ros/noetic/setup.sh; . /ws/devel/setup.sh; "$@"; exit $?', '_']
-    config = '/binset/config/' + a.sensor + '.yaml'
+    config = '/binset/config/' + a.config + '.yaml'
     if not group:
         return args + ['/binset/baseline'] + ([a.sensor, 'off', '0'] if v == 'C' else
                  ['/input', config, '/out', '--dump-params', '/out/params.txt'])
@@ -224,7 +242,7 @@ def flags(v, log):
     return dict(optimization=expected, native=False, fast_math=False, commands=len(lines))
 
 
-def verify_build(folder, v, image):
+def verify_build(folder, v, image, dataset=None):
     names = []
     for line in (folder/'build.sha256').read_bytes().decode('ascii').split('\n'):
         if not line:
@@ -233,14 +251,27 @@ def verify_build(folder, v, image):
         if not match:
             raise ValueError('malformed build manifest: '+v)
         names.append(match[1])
-    required = {'baseline', 'timed', 'build.log', 'build.meta', 'instrumentation.patch',
-                'config/avia-quick-shack.yaml', 'config/ouster-nc-quad-easy.yaml'}
+    required = {'baseline', 'timed', 'build.log', 'build.meta', 'instrumentation.patch'}
+    if dataset == MATHS:
+        required.update({'config/ncd-maths-hard.yaml', 'calibration.patch'})
+    else:
+        required.update({'config/avia-quick-shack.yaml', 'config/ouster-nc-quad-easy.yaml'})
     if set(names) != required or len(names) != len(required):
         raise ValueError('unexpected build manifest: '+v)
     subprocess.run(['sha256sum', '--strict', '-c', 'build.sha256'], cwd=folder, check=True)
     tag = v+'-v1'
     rev = subprocess.check_output(['git', 'rev-parse', tag+'^{commit}'], text=True).strip()
-    if (folder/'build.meta').read_text() != f'tag={tag}\ncommit={rev}\nimage={image}\n':
+    expected = f'tag={tag}\ncommit={rev}\nimage={image}\n'
+    if dataset:
+        checks = {'config/avia-quick-shack.yaml': AVIA_CONFIG}
+        if dataset == MATHS:
+            expected += f'dataset={MATHS}\n'
+            checks = {'config/ncd-maths-hard.yaml': MATHS_CONFIG,
+                      'calibration.patch': RUST_PATCH if v == 'C' else CPP_PATCH}
+        for name, digest in checks.items():
+            if hashlib.sha256((folder/name).read_bytes()).hexdigest() != digest:
+                raise ValueError(f'unexpected {name}: {v}')
+    if (folder/'build.meta').read_text() != expected:
         raise ValueError(f'unexpected build: {tag}')
     return flags(v, (folder/'build.log').read_text())
 
@@ -272,6 +303,11 @@ def execute(a, initial, temp, group, variant, position):
         recover(run, row)
         row['after'] = controls(a.cpu)
         check(a.mode, initial, row['after'])
+        if group and getattr(a, 'dataset', None) and row['outcome'] == 'abnormal_exit':
+            # Preserve the failed attempt, finish the fixed schedule without retries.
+            row['error'] = f"estimator exited {row['child_exit']}"
+            print(run.name, row['error'], flush=True)
+            return
         if row['exit'] or (group and row['outcome'] != 'finished'):
             raise RuntimeError(f'failed execution: {run}')
         if group:
@@ -319,22 +355,27 @@ def replay(out):
             entry['ratios'] = {k: {pair: report[k][pair]['values'][i] for pair in ('B/A', 'C/B')}
                                for k in METRICS}
         sequence.append(entry)
+    if 'dataset' in env:
+        report.update(dataset=env['dataset'], config=env['config'],
+                      scheduled_complete=len(rows) == len(list(schedule(env['mode']))))
     return dict(mode=env['mode'], sensor=env['sensor'], sequence=sequence, **report)
 
 
 def preflight(a):
     a.image = 'sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5'
-    a.input = Path.home() / 'data/slamrun-input' / (a.sensor + '.plin')
+    base = Path.home() / 'data/slamrun-input'
+    relative = select_input(a)
+    a.input = base / relative
     a.root = a.root.resolve(strict=True)
     lines = Path('eval/phase4.sha256').read_text().splitlines()
-    [entry] = [s for s in lines if s.endswith('  '+a.input.name)]
-    subprocess.run(['sha256sum', '--strict', '-c', '-'], cwd=a.input.parent, input=entry+'\n',
+    [entry] = [s for s in lines if s.endswith('  '+str(relative))]
+    subprocess.run(['sha256sum', '--strict', '-c', '-'], cwd=base, input=entry+'\n',
                    text=True, check=True)
     a.flags = {}
     for v in 'ABC':
         folder = a.root / v
-        a.flags[v] = verify_build(folder, v, a.image)
-        config = Path('config') / (a.sensor+'.yaml')
+        a.flags[v] = verify_build(folder, v, a.image, getattr(a, 'dataset', None))
+        config = Path('config') / (a.config+'.yaml')
         if (folder / config).read_bytes() != (a.root / 'A' / config).read_bytes():
             raise ValueError(f'configuration mismatch: {v}')
     (a.out/'cpu.txt').write_bytes(subprocess.check_output(['lscpu']))
@@ -345,26 +386,42 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
     sub.add_parser('summary').add_argument('out', type=Path)
-    run = sub.add_parser('run')
-    run.add_argument('cpu', type=int)
-    run.add_argument('root', type=Path)
-    run.add_argument('sensor', choices=['avia-quick-shack', 'ouster-nc-quad-easy'])
-    run.add_argument('out', type=Path)
-    run.add_argument('mode', choices=['fixed', 'variable', 'pilot'])
+    for action in ('run', 'external'):
+        run = sub.add_parser(action)
+        run.add_argument('cpu', type=int)
+        run.add_argument('root', type=Path)
+        if action == 'external':
+            run.add_argument('dataset', choices=EXTERNAL)
+        else:
+            run.add_argument('sensor', choices=['avia-quick-shack', 'ouster-nc-quad-easy'])
+        run.add_argument('out', type=Path)
+        modes = ['fixed', 'variable', 'pilot']
+        run.add_argument('mode', choices=modes + (['check'] if action == 'external' else []))
     a = parser.parse_args()
     if a.action == 'summary':
         print(json.dumps(replay(a.out), sort_keys=True, allow_nan=False))
         return
+    select_input(a)
     a.out = a.out.resolve()
     if Path.cwd() in (a.out, *a.out.parents) or a.out.exists():
         raise ValueError('expected a new external output directory')
     a.out.mkdir()
     info = dict(sensor=a.sensor, cpu=a.cpu, mode=a.mode, status='checking')
+    if a.action == 'external':
+        info.update(dataset=a.dataset, config=a.config, free_bytes=shutil.disk_usage(a.out).free)
     try:
         initial = controls(a.cpu)
         info['controls'] = initial
         check(a.mode, initial, initial)
         input_hash = preflight(a)
+        if a.action == 'external':
+            info.update(input_sha256=input_hash, image=a.image)
+            if a.cpu not in os.sched_getaffinity(0):
+                raise ValueError('selected CPU unavailable')
+            actual = subprocess.check_output(
+                ['docker', 'image', 'inspect', a.image, '--format', '{{.Id}}'], text=True)
+            if actual.strip() != a.image:
+                raise ValueError('unexpected Docker image')
         available = os.sched_getaffinity(0) - cpu_ids(initial['siblings'])
         if not available:
             raise ValueError('no separate CPU available for monitoring')
@@ -389,7 +446,11 @@ def main():
                scripts={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
                         for p in map(Path, ('eval/phase4_clock.py', 'eval/profile_offline.py',
                                             'eval/run_phase4_profile.sh'))})
+    if a.action == 'external':
+        env.update(dataset=a.dataset, config=a.config, free_bytes=info['free_bytes'])
     dump(a.out / 'environment.json', env)
+    if a.mode == 'check':
+        return
     try:
         for i, (g, v) in enumerate(schedule(a.mode)):
             execute(a, initial, temp, g, v, i % 3 + 1)

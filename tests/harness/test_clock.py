@@ -1,10 +1,13 @@
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'eval'))
 import phase4_clock as clock
+import run_phase4_external as batch
 
 
 class ClockTests(unittest.TestCase):
@@ -224,6 +227,124 @@ for f in ('traj.tum', 'cloud.bin', 'cloud_frames.txt', 'params.txt', 'child.star
             report = clock.replay(root)
             self.assertEqual(report['attempts']['C']['unknown'], 1)
             self.assertEqual(report['frame_ms_p50']['B/A']['n'], 9)
+
+
+class ExternalTests(unittest.TestCase):
+    def test_batch(self):
+        with TemporaryDirectory() as d, patch.object(batch.subprocess, 'run') as run:
+            out = Path(d)/'results'
+            batch.launch(2, 'flat', 'maths', out, 'variable')
+            self.assertEqual(run.call_count, 18)
+            for i, call in enumerate(run.call_args_list):
+                cmd = call.args[0]
+                self.assertTrue(call.kwargs['check'])
+                self.assertEqual(cmd[-1], 'check' if i < 9 else 'variable')
+                self.assertEqual(cmd[-3], clock.EXTERNAL[i % 9])
+                self.assertEqual(cmd[-4], 'maths' if i % 9 == 8 else 'flat')
+                self.assertEqual(Path(cmd[-2]).parent, out/'checks' if i < 9 else out)
+            with self.assertRaises(FileExistsError):
+                batch.launch(2, 'flat', 'maths', out, 'variable')
+
+    def test_batch_stops_before_trials_on_last_preflight_failure(self):
+        failure = clock.subprocess.CalledProcessError(1, 'check')
+        with TemporaryDirectory() as d, patch.object(batch.subprocess, 'run',
+                                                      side_effect=[None]*8+[failure]) as run:
+            with self.assertRaises(clock.subprocess.CalledProcessError):
+                batch.launch(2, 'flat', 'maths', Path(d)/'results', 'pilot')
+            self.assertEqual(run.call_count, 9)
+            self.assertTrue(all(c.args[0][-1] == 'check' for c in run.call_args_list))
+
+    def test_routing(self):
+        self.assertEqual(len(set(clock.EXTERNAL)), 9)
+        for dataset in clock.EXTERNAL:
+            maths = dataset == 'ncd-maths-hard'
+            sensor = 'ouster-nc-quad-easy' if maths else 'avia-quick-shack'
+            config = dataset if maths else 'avia-quick-shack'
+            a = SimpleNamespace(action='external', dataset=dataset, root=Path('/build'),
+                                cpu=2, mode='variable', image='fixed')
+            a.input = clock.select_input(a)
+            self.assertEqual(str(a.input), f'phase4-4d6d13b/{dataset}.plin')
+            for g, v in clock.schedule(a.mode):
+                cmd = clock.command(a, Path('/run'), v, g, dict(low=1, high=2))
+                self.assertIn(f'{a.input}:/input:ro', cmd)
+                if v == 'C':
+                    self.assertIn(sensor, cmd)
+                if g or v != 'C':
+                    self.assertIn(f'/binset/config/{config}.yaml', cmd)
+
+    def test_wrong_build_kind(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            common = ['build.meta', 'build.log', 'instrumentation.patch', 'baseline', 'timed']
+            for dataset, files in [(clock.MATHS, ['config/avia-quick-shack.yaml',
+                                                 'config/ouster-nc-quad-easy.yaml']),
+                                   (clock.EXTERNAL[0], ['config/ncd-maths-hard.yaml',
+                                                        'calibration.patch'])]:
+                (root/'build.sha256').write_text(''.join('0'*64+'  '+name+'\n'
+                                                         for name in common+files))
+                with self.assertRaisesRegex(ValueError, 'unexpected build manifest'):
+                    clock.verify_build(root, 'A', 'image', dataset)
+
+    def test_calibration_pin_survives_regenerated_manifest(self):
+        import hashlib
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            (root/'config').mkdir()
+            files = ['build.meta', 'build.log', 'instrumentation.patch', 'baseline', 'timed',
+                     'config/ncd-maths-hard.yaml', 'calibration.patch']
+            for name in files:
+                (root/name).touch()
+            config = root/'config/ncd-maths-hard.yaml'
+            config.write_text('test configuration')
+            (root/'calibration.patch').write_text('wrong patch')
+            (root/'build.sha256').write_text(''.join(
+                hashlib.sha256((root/name).read_bytes()).hexdigest()+'  '+name+'\n'
+                for name in files))
+            with self.assertRaisesRegex(ValueError, 'unexpected config/'):
+                clock.verify_build(root, 'C', 'image', clock.MATHS)
+            with patch.object(clock, 'MATHS_CONFIG', hashlib.sha256(config.read_bytes()).hexdigest()):
+                with self.assertRaisesRegex(ValueError, 'unexpected calibration.patch'):
+                    clock.verify_build(root, 'C', 'image', clock.MATHS)
+
+    def test_bad_external_input(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            a = SimpleNamespace(action='external', dataset=clock.MATHS, root=root)
+            path = root/'data/slamrun-input'/clock.select_input(a)
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'wrong')
+            with patch.object(Path, 'home', return_value=root), patch.object(clock, 'verify_build') as build:
+                with self.assertRaises(clock.subprocess.CalledProcessError):
+                    clock.preflight(a)
+                build.assert_not_called()
+
+    def test_abnormal_estimator_vs_infrastructure(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            a = SimpleNamespace(cpu=2, mode='variable', out=root, dataset=clock.MATHS)
+            clock.dump(root/'environment.json', dict(mode=a.mode, sensor='ouster-nc-quad-easy',
+                                                     config=clock.MATHS, dataset=a.dataset))
+            initial = dict(siblings='2,14')
+            fake = [sys.executable, '-c', """
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+(p/'child.started').touch()
+(p/'child.exit').write_text('-6')
+sys.exit(1)
+""", str(root/'B-1')]
+            with patch.object(clock, 'controls', return_value=initial), patch.object(
+                    clock, 'command', side_effect=[fake, ['false']]):
+                clock.execute(a, initial, None, 1, 'B', 2)
+                with self.assertRaisesRegex(RuntimeError, 'failed execution'):
+                    clock.execute(a, initial, None, 1, 'C', 3)
+            report = clock.replay(root)
+            self.assertFalse(report['scheduled_complete'])
+            self.assertEqual(report['attempts']['B']['started'], 1)
+            self.assertEqual(report['attempts']['B']['divergent'], 1)
+            self.assertEqual(report['attempts']['C']['not_started'], 1)
+            self.assertEqual(report['groups'], [])
+
 
 if __name__ == '__main__':
     unittest.main()
