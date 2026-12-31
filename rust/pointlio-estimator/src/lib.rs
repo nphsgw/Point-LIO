@@ -1,4 +1,4 @@
-//! Estimator (S4i, S5, S6, S4g, initial covariance, process noise, and BL-014/BL-016 buffers)
+//! Estimator (S4i, S5, S6, S4g, S7, initial covariance, process noise, and BL-014/BL-016 buffers)
 //! port of the B implementation.
 #![deny(unsafe_code)]
 
@@ -19,3 +19,7 @@ pub use predict::{
     OutputFilter, ProcessNoiseParams, initial_cov_output, predict_cov_to_imu,
     predict_state_to_group, predict_state_to_imu, process_noise_cov_output, reset_cov_output,
 };
+
+pub mod lidar;
+pub mod plane;
+pub mod update;

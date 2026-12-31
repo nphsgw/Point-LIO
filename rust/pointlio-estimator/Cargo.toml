@@ -10,3 +10,6 @@ pointlio-math = { path = "../pointlio-math" }
 
 [lints.rust]
 unsafe_code = "deny"
+
+[dev-dependencies]
+pointlio-ivox = { path = "../pointlio-ivox" }
