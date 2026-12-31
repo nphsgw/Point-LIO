@@ -309,6 +309,8 @@ impl Ivox {
             if let Some(&idx) = self.map.get(&[kx, ky, kz]) {
                 let node = &self.nodes[idx];
                 let old_size = candidates.len();
+                // Small cells are cheaper to partition once than to keep sorted.
+                let incremental = k == 5 && node.points.len() > 16;
                 for (&cell_pt, &pid) in node.points.iter().zip(node.pids.iter()) {
                     let d = distance2(cell_pt, pt);
                     if d < max_range2 {
@@ -317,7 +319,7 @@ impl Ivox {
                             pid,
                             pt: cell_pt,
                         };
-                        if k == 5 {
+                        if incremental {
                             keep_six(&mut candidates, old_size, candidate);
                         } else {
                             candidates.push(candidate);
@@ -327,7 +329,14 @@ impl Ivox {
                     }
                 }
                 #[cfg(test)]
-                if k == 5 {
+                if k == 5 && node.points.len() <= 16 {
+                    let count = node
+                        .points
+                        .iter()
+                        .filter(|&&p| distance2(p, pt) < max_range2)
+                        .count();
+                    assert_eq!(candidates.len() - old_size, count);
+                } else if k == 5 {
                     assert!(
                         candidates.len() - old_size <= 6,
                         "cell exceeded six candidates"
@@ -399,7 +408,7 @@ mod tests {
 
     #[test]
     fn dense_cells_match_full_sort_with_range_boundary_and_ties() {
-        for n in [5, 6, 7, 17, 64, 256, 2048] {
+        for n in [5, 6, 7, 15, 16, 17, 64, 256, 2048] {
             let mut map = Ivox::new(IvoxOptions {
                 resolution: 1.,
                 nearby_type: NearbyType::Nearby6,
