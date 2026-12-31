@@ -76,7 +76,7 @@
 
 ### 人の判断を待っているもの
 
-現在なし。
+- [ネイティブ性能改善プラン](../agents/plans/native-performance.md#7-判断事項)の実験範囲、ホスト実行の例外、採用基準。実装は未着手。
 
 ## 3. 文書の地図
 
@@ -180,6 +180,7 @@ flowchart TD
 | [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響、集計処理の検証、開発用の正式性能計測 |
 | [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
 | [records/d-event-loop.md](../agents/records/d-event-loop.md) | 実施記録 | D の診断用検査省略・出力照合・LiDAR 区間診断 |
+| [native-performance.md](../agents/plans/native-performance.md) | プラン | 固定 D とホスト実行の比較、CPU 特化・ThinLTO の切り分けと採否 |
 
 #### 基準を決めた経緯
 
