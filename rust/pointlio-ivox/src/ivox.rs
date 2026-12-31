@@ -48,6 +48,26 @@ fn cmp_cand(a: &Cand, b: &Cand) -> Ordering {
     }
 }
 
+// The five neighbors and the trace's next point can only come from
+// the first six (distance, PID) pairs in each cell.
+#[inline]
+fn keep_six(candidates: &mut Vec<Cand>, start: usize, candidate: Cand) {
+    let mut i = candidates.len();
+    if i - start == 6 {
+        i -= 1;
+        if cmp_cand(&candidate, &candidates[i]) != Ordering::Less {
+            return;
+        }
+    } else {
+        candidates.push(candidate);
+    }
+    while i > start && cmp_cand(&candidate, &candidates[i - 1]) == Ordering::Less {
+        candidates[i] = candidates[i - 1];
+        i -= 1;
+    }
+    candidates[i] = candidate;
+}
+
 #[inline]
 fn distance2(a: Point4, b: Point4) -> f64 {
     // Eigen 3.3.7 V0 Vector3f::squaredNorm() is right-associative: dx^2 + (dy^2 + dz^2).
@@ -292,14 +312,26 @@ impl Ivox {
                 for (&cell_pt, &pid) in node.points.iter().zip(node.pids.iter()) {
                     let d = distance2(cell_pt, pt);
                     if d < max_range2 {
-                        candidates.push(Cand {
+                        let candidate = Cand {
                             dist: d,
                             pid,
                             pt: cell_pt,
-                        });
+                        };
+                        if k == 5 {
+                            keep_six(&mut candidates, old_size, candidate);
+                        } else {
+                            candidates.push(candidate);
+                        }
                     } else if d >= max_range2 && d < outside_min {
                         outside_min = d;
                     }
+                }
+                #[cfg(test)]
+                if k == 5 {
+                    assert!(
+                        candidates.len() - old_size <= 6,
+                        "cell exceeded six candidates"
+                    );
                 }
                 if candidates.len() > old_size + k + 1 {
                     candidates[old_size..].select_nth_unstable_by(k, cmp_cand);
@@ -357,6 +389,49 @@ impl Ivox {
             distances,
             next,
             outside_min: outside_opt,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dense_cells_match_full_sort_with_range_boundary_and_ties() {
+        for n in [5, 6, 7, 17, 64, 256, 2048] {
+            let mut map = Ivox::new(IvoxOptions {
+                resolution: 1.,
+                nearby_type: NearbyType::Nearby6,
+                capacity: 10,
+            });
+            let mut points = Vec::new();
+            for i in (1..=n).rev() {
+                let x = i as f32 / 4096.;
+                for sign in [1., -1.] {
+                    points.push(Point4::new(sign * x, 0., 0., points.len() as f32));
+                }
+            }
+            points.push(Point4::new(0.75, 0., 0., -1.));
+            map.add_points(&points, None);
+            let mut sorted: Vec<_> = points[..2 * n].iter().enumerate().collect();
+            sorted.sort_by_key(|(pid, p)| (p.x.abs().to_bits(), *pid));
+            for k in [1, 4, 5, 6, 9] {
+                let result = map.get_closest_point(Point4::default(), k as i32, 0.75);
+                assert!(result.found);
+                assert_eq!(result.points.len(), k);
+                assert_eq!(result.pids.len(), k);
+                assert_eq!(result.distances.len(), k);
+                for (i, &(pid, p)) in sorted[..k].iter().enumerate() {
+                    assert_eq!(result.pids[i], pid as u32);
+                    assert_eq!(result.points[i], *p);
+                    assert_eq!(result.distances[i], f64::from(p.x * p.x));
+                }
+                let next = result.next.unwrap();
+                assert_eq!(next.pid, sorted[k].0 as u32);
+                assert_eq!(next.dist, f64::from(sorted[k].1.x * sorted[k].1.x));
+                assert_eq!(result.outside_min, Some(0.5625));
+            }
         }
     }
 }
