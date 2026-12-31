@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(Dの共通摂動と安全性)
+最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -15,7 +15,7 @@
 | A(現状の C++) | 確定。タグ `A-v1`(`3dc49bc`) | [a-baseline.md](a-baseline.md) |
 | B(修正した C++) | 確定。タグ `B-v1`(`9d4fa41`) | 修正と決定は[台帳](bug-ledger.md) |
 | C(Rust) | 完成。タグ `C-v1`(`4d6d13b`) | [完成ゲート](gates/2026-12-31-c-complete.md) |
-| D(改良した Rust) | 未着手 | — |
+| D(改良した Rust) | 完成。単一スレッド版 `bd90fd9` | [正式比較](phase5-comparison.md) |
 
 ### フェーズごとの進捗
 
@@ -24,11 +24,11 @@
 | フェーズ | 状態・根拠 |
 | --- | --- |
 | **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外: PLIN の生成・摂動と A の性能予備計測は実施済み。正式性能計測と MSan を持ち越し(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
-| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
+| **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み32・仮説2)。BL-019・023 は継続調査 [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
 | **フェーズ2: B の作成とテスト固定** | **完了**(全5範囲で条件1〜5 済。B-v1 確定) |
 | **フェーズ3: Rust 実装(C)** | **完了**(全5範囲 L1・L2、開発用 L3、条件4・注入確認を満たし、[C 完成ゲート](gates/2026-12-31-c-complete.md)通過) |
 | **フェーズ4: 比較と報告** | [開発用2本の正式性能計測](../agents/records/phase4-variable-clock.md#開発用2本の正式性能計測)と[9本の正式外部検証](phase4-external.md)済み。全90組で性能・精度・地図を集計し、B・C は別途各9回の内部検査済み。[実行手順](phase4.md)。[総合比較・摂動・Flatwall診断](phase4-comparison.md)を作成。完了。実機飽和と実走容量到達は追加課題 |
-| **フェーズ5: D(改良 Rust)** | [設計](../agents/plans/d-event-loop.md)承認済み。優先順位1の実装と開発用2本の出力照合済み。[区間診断](../agents/records/d-event-loop.md)済み。バッファ再利用・演算順変更は見送り、並列化は保留。K=5 で16点以下のセルは一括選択、17点以上は上位6件を逐次選択。[C→D正式比較](phase5-comparison.md)で開発用2本・外部9本の全110組を計測。[共通摂動・既定容量](phase5-comparison.md#共通摂動と安全性)の確認済み。完了判定前 |
+| **フェーズ5: D(改良 Rust)** | **完了**。[単一スレッドの改良](../agents/plans/d-event-loop.md)を実装し、[正式比較と安全性検査](phase5-comparison.md)を実施。[完了ゲート](gates/2026-12-31-phase5.md)通過 |
 
 ### 移植の範囲ごと(フェーズ2・3の詳細、計画書 §6 の5条件)
 
@@ -57,20 +57,19 @@
 | B のタグ | 全範囲でフェーズ2の完了条件が揃ったとき | フェーズ2の完了条件(全範囲) | [2026-12-31 B のタグ(通過)](gates/2026-12-31-b-tag.md) |
 | C の完成 | 全範囲の完了ゲートを通ったとき。通ると最終評価用のデータの封印を解く | §6 の C の完成点 | [2026-12-31 C の完成(通過)](gates/2026-12-31-c-complete.md) |
 | フェーズ4の完了 | 報告がそろったとき | 各フェーズの完了条件 | [2026-12-31(通過)](gates/2026-12-31-phase4.md) |
-| フェーズ5の完了 | 報告がそろったとき | フェーズ5の完了条件 | — |
+| フェーズ5の完了 | 報告がそろったとき | フェーズ5の完了条件 | [2027-01-01(通過)](gates/2026-12-31-phase5.md) |
 
 ## 2. 次の作業
 
-上から順に優先。状態は1節を見る。
+当初の比較検証は[総括](verification-summary.md)にまとめた。フェーズ1の打ち切りは未判定。以下は継続調査の優先順。
 
-1. [正式比較](phase5-comparison.md)と安全性の報告がそろったらフェーズ5の完了ゲートを開く
-2. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
+1. [台帳](bug-ledger.md)の BL-019（72万件目の添字）と BL-023（同時刻 IMU の送り）を調査する。
+2. フェーズ1で残る MSan の環境制約と摂動条件の網羅状況を確認する。
+3. [数学と状態の表現](../agents/plans/math-state.md)の完了時に持ち越した未検証事項を確認する。
 
 ### 人の判断を待っているもの
 
-一覧だけを置く。中身は各リンク先にある。
-
-- 台帳の仮説 4 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
+現在なし。
 
 ## 3. 文書の地図
 
@@ -125,6 +124,7 @@ flowchart TD
 | [metrics-preregistration.md](metrics-preregistration.md) | 正本 | 評価指標と計算法、B→C の合否(J1〜J6)と範囲ごとの (a, r) |
 | [bug-ledger.md](bug-ledger.md) | 正本 | B に入れる修正と、その決定 |
 | [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、最終評価用データ |
+| [verification-summary.md](verification-summary.md) | 比較報告 | 修正・移植・改良ごとの効果と限界、再現手順の入口 |
 | [phase5-comparison.md](phase5-comparison.md) | 比較報告 | C→D の処理全体・フレーム時間、最大 RSS、精度、地図、内部検査 |
 | [phase4-comparison.md](phase4-comparison.md) | 比較報告 | 3層・性能・安全性・再現性・実装コストと追加診断 |
 | [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
@@ -229,6 +229,8 @@ flowchart TD
 | 2026-12-31 | 総合比較・摂動・区間別計測と D 設計草案 | [総合比較](phase4-comparison.md)・[設計](../agents/plans/d-event-loop.md) |
 | 2026-12-31 | フェーズ4完了・D設計承認 | [判定](gates/2026-12-31-phase4.md) |
 | 2026-12-31 | 16点以下のセルの選択方式を確定し11本の C→D 正式比較を実施 | D `bd90fd9`・計測手順 `36c1e81`・[結果](phase5-comparison.md) |
+| 2026-12-31 | D の共通摂動・容量検証 | `560936c`・[結果](phase5-comparison.md#共通摂動と安全性) |
+| 2027-01-01 | フェーズ5通過、台帳の保留範囲を確定、比較検証を総括 | [判定](gates/2026-12-31-phase5.md)・[総括](verification-summary.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
