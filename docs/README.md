@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(推定器の完了ゲート通過)
+最終更新: 2026-12-31(イベントループ着手ゲート通過)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -25,8 +25,8 @@
 | --- | --- |
 | **フェーズ0: 土台づくり** | **終了**(2026-12-28 ゲート通過 [2026-12-28-phase0-exit.md](gates/2026-12-28-phase0-exit.md))。完了条件外: PLIN の生成・摂動と A の性能予備計測は実施済み。正式性能計測と MSan を持ち越し(ハーネス差分レビューは [ros-free-harness.md](../agents/plans/ros-free-harness.md) §11 で実施済み) |
 | **フェーズ1: バグ調査** | **進行中**(台帳34件(分類済み29・再現済み1・仮説4)。再現済み1件(BL-034)は暫定保留・最終判断待ち [bug-ledger.md](bug-ledger.md))。手段の進捗: ASan+UBSan(offline 修正後0件・ROS `detect_leaks=0` `avia` 487/487・`ouster` 887/1985 で0件)・TSan(BL-002 両 bag 再現、`avia` 374/487・`ouster` 515/1985 で全フレーム未到達)・`cppcheck`/`clang-tidy`([phase1-static-and-sanitizer-validation.md](phase1-static-and-sanitizer-validation.md))・手動+LLM レビュー(`13bf9ae`・`b4d22ca`・`aaf3b69`)は済。MSan は GCC 9 環境制約で未実行。IMU の PLIN 摂動 4 種の結合は実施済み。フェーズ1の摂動条件全体の調査は継続 |
-| **フェーズ2: B の作成とテスト固定** | **進行中**(4/5 範囲で条件1〜5 済: ①数学・②前処理・③iVox・④推定器。⑤イベントループは未着手。B のタグ未作成) |
-| **フェーズ3: Rust 実装(C)** | **進行中**(4/5 範囲完了: ①数学・②前処理・③iVox・④推定器完了、⑤イベントループは未着手。詳細は下の「移植の範囲ごと」表) |
+| **フェーズ2: B の作成とテスト固定** | **進行中**(全5範囲で条件1〜5 済。B のタグ未作成) |
+| **フェーズ3: Rust 実装(C)** | **進行中**(4/5 範囲完了: ①数学・②前処理・③iVox・④推定器完了、⑤イベントループは着手可。詳細は下の「移植の範囲ごと」表) |
 | **フェーズ4: 比較と報告** | **未着手**(C の完成待ち) |
 | **フェーズ5: D(改良 Rust)** | **未着手**(C の完成後) |
 
@@ -40,7 +40,7 @@
 | 前処理 | 済 | 済 | 済 | 済 | 済 | 完了([preprocess.md](../agents/plans/preprocess.md)) |
 | iVox | 済 | 済 | 済 | 済 | 済 | 完了([ivox.md](../agents/plans/ivox.md)) |
 | 推定器 | 済 | 済 | 済 | 済 | 済 | 完了([estimator.md](../agents/plans/estimator.md)) |
-| イベントループ | — | — | 未 | — | 未 | 未着手 |
+| イベントループ | 済 | 済 | 済 | 済 | 済 | 着手可([プラン](../agents/plans/event-loop.md)) |
 
 トレースの仕様の状態は [trace-format.md](trace-format.md) の状態行を見る。
 
@@ -50,7 +50,7 @@
 
 | ゲート | 開くきっかけ | 判定の基準(計画書) | 記録 |
 | --- | --- | --- | --- |
-| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-start.md)、[2026-12-29 推定器(通過)](gates/2026-12-29-estimator-start.md) |
+| 範囲の着手 | 範囲の移植を始める前(プラン草案の作成後) | §6 の5条件 | 数学と状態の表現はゲート導入前に通過扱い(プランの承認)、[2026-12-22 前処理(通過)](gates/2026-12-22-preprocess-start.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-start.md)、[2026-12-29 推定器(通過)](gates/2026-12-29-estimator-start.md)、[2026-12-31 イベントループ(通過)](gates/2026-12-31-event-loop-start.md) |
 | 範囲の完了 | 範囲のプランの手順をすべて終えたとき | フェーズ3の完了条件(範囲ごと) | 数学と状態の表現はゲート導入前に通過扱い(プランの完了)、[2026-12-28 前処理(通過)](gates/2026-12-28-preprocess-complete.md)、[2026-12-29 iVox(通過)](gates/2026-12-29-ivox-complete.md)、[2026-12-31 推定器(通過)](gates/2026-12-31-estimator-complete.md) |
 | フェーズ0の終了 | 完了条件が揃ったとき | フェーズ0の完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md)、[2026-12-28(通過・終了)](gates/2026-12-28-phase0-exit.md) |
 | フェーズ1の打ち切り | 計画書の手段の表を一通り実行したとき | フェーズ1の終了条件・完了条件 | [2026-11-01(一部判定済み)](gates/2026-11-01-phase0-exit-phase1-cutoff.md) |
@@ -62,7 +62,7 @@
 
 上から順に優先。状態は1節を見る。
 
-1. イベントループの着手条件を整理する（関連する台帳項目・B の仕様と検証・移植プラン）
+1. イベントループの[移植プラン](../agents/plans/event-loop.md)の手順2へ進む
 2. 固定クロック環境で A の正式性能計測を行う。[A の RPE 1 s と性能予備計測](a-baseline.md#rpe-1-s-の追試2026-12-29)は記録済み
 3. 計画書の残りの摂動条件を調査する。[IMU の PLIN 摂動 4 種](../agents/records/estimator.md#plin-と-rpe-の試験)は実施済み
 4. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
@@ -71,6 +71,7 @@
 
 一覧だけを置く。中身は各リンク先にある。
 
+- 全5範囲の着手条件が揃ったため、B のタグを別途判定する
 - 台帳の仮説 4 件・再現済み(BL-034)の分類と決定、および BL-015 軽微指摘コメントの扱い([bug-ledger.md](bug-ledger.md))
 
 ## 3. 文書の地図
@@ -141,6 +142,7 @@ flowchart TD
 | [math-state-api.md](../agents/plans/math-state-api.md) | プラン | 上の範囲の Rust の公開 API |
 | [preprocess.md](../agents/plans/preprocess.md) | プラン | 前処理(S2a・S2b・S3a・S3b)の Rust 移植の設計・検証・実装順 |
 | [ivox.md](../agents/plans/ivox.md) | プラン | iVox(`IVox`・`pointBodyToWorld`・S3c・S8)の Rust 移植の設計・検証・実装順 |
+| [event-loop.md](../agents/plans/event-loop.md) | プラン | イベントループの Rust 移植 |
 | [estimator.md](../agents/plans/estimator.md) | プラン | 推定器の Rust 移植の設計・検証・実装順 |
 | [trace-b.md](../agents/plans/trace-b.md) | プラン | トレースの B への実装と、仕様 §8 の完了条件の確かめ |
 | [records/trace-b.md](../agents/records/trace-b.md) | 実施記録 | トレース実装の手順ごとの実行結果とレビューの経緯 |
@@ -169,6 +171,7 @@ flowchart TD
 | [gates/2026-12-29-ivox-start.md](gates/2026-12-29-ivox-start.md) | 記録(ゲート) | iVox の範囲の着手の判断材料 |
 | [gates/2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md) | 記録(ゲート) | iVox の範囲の完了ゲートの判断材料 |
 | [gates/2026-12-29-estimator-start.md](gates/2026-12-29-estimator-start.md) | 記録(ゲート) | 推定器の範囲の着手ゲートの判断材料 |
+| [gates/2026-12-31-event-loop-start.md](gates/2026-12-31-event-loop-start.md) | 記録(ゲート) | イベントループの着手判定資料 |
 | [gates/2026-12-31-estimator-complete.md](gates/2026-12-31-estimator-complete.md) | 記録(ゲート) | 推定器の範囲の完了判定資料 |
 | [commands.md](../agents/commands.md) | 手順 | 操作別のコマンド、実行環境、前提条件、避ける操作 |
 | [agents/README.md](../agents/README.md)、[testing.md](../agents/rules/testing.md)、[rust-port.md](../agents/rules/rust-port.md) | ルール | 作業するときの規則(主にエージェント向け) |
@@ -203,6 +206,7 @@ flowchart TD
 | 2026-12-29 | C: iVox(`pointlio-ivox`)を実装し、完了ゲート通過。文書監査 J1〜J2・N1〜N23 の対応を確定 | [2026-12-29-ivox-complete.md](gates/2026-12-29-ivox-complete.md)・[実施記録](../agents/records/ivox.md) |
 | 2026-12-29 | B: BL-014・BL-016 の修正と開発用 2 本での回帰。推定器の比較基準と部品ゴールデン 8 件を登録し、着手ゲート通過。A の RPE 1 s と性能予備計測、PLIN の IMU 摂動を検証 | `df40b8a`・`1c489a1`・`818a607`・`19532a8`・`8d161e5`、[着手ゲート](gates/2026-12-29-estimator-start.md)、[実施記録](../agents/records/estimator.md)、[A のベースライン](a-baseline.md) |
 | 2026-12-31 | C: 推定器の完了ゲート通過。B 変種間の1ステップ測定は持ち越し | [完了ゲート](gates/2026-12-31-estimator-complete.md)・[実施記録](../agents/records/estimator.md) |
+| 2026-12-31 | イベントループ着手ゲート通過と S9 比較法の承認 | [着手ゲート](gates/2026-12-31-event-loop-start.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
@@ -212,6 +216,7 @@ flowchart TD
 
 | 事実 | 書く場所 |
 | --- | --- |
+| 範囲別の比較法と許容誤差 | [事前登録](metrics-preregistration.md)の付録 |
 | 範囲ごとの状態 | 1節の「移植の範囲ごと」表 |
 | フェーズの定義・完了条件 | 計画書の「フェーズ」 |
 | フェーズの状態 | 1節の「フェーズごとの進捗」表 |
