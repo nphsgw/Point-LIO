@@ -89,13 +89,21 @@ def relative(start, end):
     return local_translation, compose(inverse, end.orientation)
 
 
-def rpe_one_second(reference, estimate):
+def rpe_one_second(reference, estimate, *, flatwall=False):
+    gaps = []
+    if flatwall:
+        gaps = [(a, b) for a, b in zip(reference.times, reference.times[1:])
+                if b - a > 100_000_000]
+    excluded = 0
     start_ns = max(reference.times[0], estimate.times[0])
     end_ns = min(reference.times[-1], estimate.times[-1])
     translations, rotations = [], []
     for pose in estimate.poses:
         end = pose.ns + SECOND_NS
         if pose.ns < start_ns or end > end_ns:
+            continue
+        if any(pose.ns < right and end > left for left, right in gaps):
+            excluded += 1
             continue
         p_ref, q_ref = relative(reference.at(pose.ns), reference.at(end))
         p_est, q_est = relative(pose, estimate.at(end))
@@ -104,10 +112,15 @@ def rpe_one_second(reference, estimate):
         angle = 2 * math.atan2(math.hypot(*delta[1:]), abs(delta[0]))
         rotations.append(math.degrees(angle) ** 2)
     count = len(translations)
+    if flatwall and not count:
+        return dict(pairs=0, excluded_pairs=excluded, reference_gaps=len(gaps),
+                    translation_rmse_m=None, rotation_rmse_deg=None,
+                    reason='no continuous 1 s pairs')
     if count == 0:
         raise ValueError('no complete 1 s pairs within the shared time interval')
     return {
         'pairs': count,
+        **(dict(excluded_pairs=excluded, reference_gaps=len(gaps)) if flatwall else {}),
         'translation_rmse_m': math.sqrt(math.fsum(translations) / count),
         'rotation_rmse_deg': math.sqrt(math.fsum(rotations) / count),
     }
