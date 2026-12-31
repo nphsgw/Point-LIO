@@ -2,7 +2,7 @@
 
 人がこのプロジェクトの進み具合と文書の関係を見るための入口。**進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2026-12-31(Dの16点以下のセルの選択方式を検証)
+最終更新: 2026-12-31(Dの少数セル対策・C→D正式比較と外部9本の再評価)
 
 目的・比較の定義(A→B→C→D)・判定の方針は[計画書](rust-reimplementation-verification-plan.md)、作業の入口は [AGENTS.md](../AGENTS.md)(CLAUDE.md と共通)、実行方法は [主要コマンド](../agents/commands.md)。
 
@@ -28,7 +28,7 @@
 | **フェーズ2: B の作成とテスト固定** | **完了**(全5範囲で条件1〜5 済。B-v1 確定) |
 | **フェーズ3: Rust 実装(C)** | **完了**(全5範囲 L1・L2、開発用 L3、条件4・注入確認を満たし、[C 完成ゲート](gates/2026-12-31-c-complete.md)通過) |
 | **フェーズ4: 比較と報告** | [開発用2本の正式性能計測](../agents/records/phase4-variable-clock.md#開発用2本の正式性能計測)と[9本の正式外部検証](phase4-external.md)済み。全90組で性能・精度・地図を集計し、B・C は別途各9回の内部検査済み。[実行手順](phase4.md)。[総合比較・摂動・Flatwall診断](phase4-comparison.md)を作成。完了。実機飽和と実走容量到達は追加課題 |
-| **フェーズ5: D(改良 Rust)** | [設計](../agents/plans/d-event-loop.md)承認済み。優先順位1の実装と開発用2本の出力照合済み。[区間診断](../agents/records/d-event-loop.md)済み。バッファ再利用・演算順変更は見送り、並列化は保留。K=5 で16点以下のセルは一括選択、17点以上は上位6件を逐次選択。正式計測前 |
+| **フェーズ5: D(改良 Rust)** | [設計](../agents/plans/d-event-loop.md)承認済み。優先順位1の実装と開発用2本の出力照合済み。[区間診断](../agents/records/d-event-loop.md)済み。バッファ再利用・演算順変更は見送り、並列化は保留。K=5 で16点以下のセルは一括選択、17点以上は上位6件を逐次選択。[C→D正式比較](phase5-comparison.md)で開発用2本・外部9本の全110組を計測。D の共通摂動は未実施 |
 
 ### 移植の範囲ごと(フェーズ2・3の詳細、計画書 §6 の5条件)
 
@@ -63,8 +63,8 @@
 
 上から順に優先。状態は1節を見る。
 
-1. [D設計](../agents/plans/d-event-loop.md)7節の C→D 計測手順を整備し、開発用2本で検査省略の効果を測る
-2. 開発用で確定した D 候補を外部9本で再測定する
+1. [D設計](../agents/plans/d-event-loop.md)の共通摂動・安全性の残項目を検証する
+2. [正式比較](phase5-comparison.md)と安全性の報告がそろったらフェーズ5の完了ゲートを開く
 3. 数学と状態の表現から持ち越した未検証の事項(急がない。一覧は [math-state.md](../agents/plans/math-state.md) の完了時の記録)
 
 ### 人の判断を待っているもの
@@ -126,6 +126,7 @@ flowchart TD
 | [metrics-preregistration.md](metrics-preregistration.md) | 正本 | 評価指標と計算法、B→C の合否(J1〜J6)と範囲ごとの (a, r) |
 | [bug-ledger.md](bug-ledger.md) | 正本 | B に入れる修正と、その決定 |
 | [evaluation-data.md](evaluation-data.md) | 仕様 | 評価 bag・入力ファイルの SHA256、最終評価用データ |
+| [phase5-comparison.md](phase5-comparison.md) | 比較報告 | C→D の処理全体・フレーム時間、最大 RSS、精度、地図、内部検査 |
 | [phase4-comparison.md](phase4-comparison.md) | 比較報告 | 3層・性能・安全性・再現性・実装コストと追加診断 |
 | [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
 | [phase4-external.md](phase4-external.md) | 実施記録 | 最終評価9本の精度・性能・地図・内部検査と記録の照合 |
@@ -228,6 +229,7 @@ flowchart TD
 | 2026-12-31 | 9本の正式外部検証 | ランチャー `5e38860`・[結果](phase4-external.md) |
 | 2026-12-31 | 総合比較・摂動・区間別計測と D 設計草案 | [総合比較](phase4-comparison.md)・[設計](../agents/plans/d-event-loop.md) |
 | 2026-12-31 | フェーズ4完了・D設計承認 | [判定](gates/2026-12-31-phase4.md) |
+| 2026-12-31 | 16点以下のセルの選択方式を確定し11本の C→D 正式比較を実施 | D `bd90fd9`・計測手順 `36c1e81`・[結果](phase5-comparison.md) |
 
 ## 5. 更新・点検・ゲートの手順
 
