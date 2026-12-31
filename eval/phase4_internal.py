@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
-from phase4_clock import EXTERNAL, MATHS, command, dump, jumped, preflight
+from phase4_clock import EXTERNAL, MATHS, command, dump, jumped, preflight, replay
 
 
 def trace_command(a, env, run, variant):
@@ -14,15 +14,15 @@ def trace_command(a, env, run, variant):
     folder = a.root / variant
     config = folder / 'config' / (a.config + '.yaml')
     config_sha = hashlib.sha256(config.read_bytes()).hexdigest()
-    commit = subprocess.check_output(['git', 'rev-parse', variant+'-v1^{commit}'],
+    commit = subprocess.check_output(['git', 'rev-parse', (a.revision if variant == 'D' else variant+'-v1')+'^{commit}'],
                                      text=True).strip()
     with (folder/'build.log').open() as log:
         compiler = log.readline().strip()
     cpu = next(line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
                if line.startswith('model name'))
-    if variant == 'C':
-        # Only the calibrated export contains a source change relative to C-v1.
-        return cmd[:-2] + ['divergence', '0', commit, str(int(a.dataset == MATHS)), compiler,
+    if variant in ('C', 'D'):
+        # Only the calibrated export contains a source change relative to its commit.
+        return cmd[:-2] + ['divergence', '0', commit, str(int(getattr(a, 'dataset', None) == MATHS)), compiler,
                            a.image, cpu, config_sha, env['input_sha256']]
     return cmd + ['--trace', 'divergence', '/out/trace.bin', '--trace-commit', commit,
                   '--trace-dirty', '0', '--trace-build', 'V0', '--trace-compiler', compiler,
@@ -30,20 +30,33 @@ def trace_command(a, env, run, variant):
                   '--trace-config-sha256', config_sha, '--trace-input-sha256', env['input_sha256']]
 
 
-def inspect(timing, root, output, dataset):
+def inspect(timing, root, output, dataset, revision=None):
     src = timing/dataset
     env = json.loads((src/'environment.json').read_text())
-    if env['dataset'] != dataset or env['mode'] not in ('variable', 'fixed'):
+    if revision:
+        report = replay(src)
+        if not report['outputs_match'] or len(report['groups']) != 10 or not report['scheduled_complete']:
+            raise ValueError('incomplete or unverified comparison')
+    if env.get('revision') != revision:
+        raise ValueError('wrong D revision')
+    if env.get('dataset', env['sensor']) != dataset or env['mode'] not in ('variable', 'fixed'):
         raise ValueError(f'not a formal result: {src}')
     out = output/dataset
     out.mkdir()
     a = SimpleNamespace(dataset=dataset, action='external', root=root, out=out, cpu=env['cpu'])
+    variants = 'BC'
+    if revision:
+        variants = a.variants = 'CD'
+        a.revision = revision
+        if dataset not in EXTERNAL:
+            del a.dataset
+            a.action, a.sensor = 'run', dataset
     if preflight(a) != env['input_sha256'] or a.image != env['image']:
         raise ValueError('input or image differs from timing run')
-    for v in 'BC':
+    for v in variants:
         if [(root/v/name).read_text() for name in ('build.meta', 'build.sha256')] != env['builds'][v]:
             raise ValueError('build differs from timing run')
-    for v in 'BC':
+    for v in variants:
         run = out/v
         run.mkdir()
         cmd = trace_command(a, env, run, v)

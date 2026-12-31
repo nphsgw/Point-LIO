@@ -36,8 +36,14 @@ def select_input(a):
     return Path(a.sensor + '.plin')
 
 
-def schedule(mode):
-    for group, order in enumerate(['ABC'] + (ORDER[:1] if mode == 'pilot' else ORDER)):
+def schedule(mode, variants='ABC'):
+    if variants == 'CD':
+        orders = ['CD', 'DC'] * 5
+    elif variants == 'ABC':
+        orders = ORDER
+    else:
+        raise ValueError('unknown comparison')
+    for group, order in enumerate([variants] + (orders[:1] if mode == 'pilot' else orders)):
         for variant in order:
             yield group, variant
 
@@ -63,9 +69,9 @@ def stats(series, draws=None):
     return result
 
 
-def summarize(rows):
+def summarize(rows, variants='ABC'):
     data = {}
-    attempts = {v: dict(started=0, divergent=0, unknown=0, not_started=0) for v in 'ABC'}
+    attempts = {v: dict(started=0, divergent=0, unknown=0, not_started=0) for v in variants}
     for row in rows:
         g, v = row['group'], row['variant']
         if not g:
@@ -81,14 +87,14 @@ def summarize(rows):
             attempts[v]['started'] += 1
             attempts[v]['divergent'] += int(row['divergent'])
     complete = [g for g in range(1, 11)
-                if all(data.get((g, v), {}).get('status') == 'ok' for v in 'ABC')]
+                if all(data.get((g, v), {}).get('status') == 'ok' for v in variants)]
     rng = random.Random(20261231)
     draws = [[rng.randrange(10) for _ in range(10)] for _ in range(10000)]
     report = dict(attempts=attempts, groups=complete, python=platform.python_version(),
                   internal_state='unobserved', missing=[])
     for key in METRICS:
         by_variant = {}
-        for v in 'ABC':
+        for v in variants:
             series = []
             for g in complete:
                 x = data[g, v]['metrics'].get(key)
@@ -98,7 +104,7 @@ def summarize(rows):
                 series.append(x)
             by_variant[v] = series
         result = {v: stats(xs) for v, xs in by_variant.items()}
-        for before, after in ('AB', 'BC'):
+        for before, after in zip(variants, variants[1:]):
             pairs = list(zip(by_variant[before], by_variant[after]))
             name = after + '/' + before
             for g, (x, _) in zip(complete, pairs):
@@ -170,12 +176,12 @@ def command(a, run, v, group, initial):
             a.image, 'bash', '-ec', '. /opt/ros/noetic/setup.sh; . /ws/devel/setup.sh; "$@"; exit $?', '_']
     config = '/binset/config/' + a.config + '.yaml'
     if not group:
-        return args + ['/binset/baseline'] + ([a.sensor, 'off', '0'] if v == 'C' else
+        return args + ['/binset/baseline'] + ([a.sensor, 'off', '0'] if v in ('C', 'D') else
                  ['/input', config, '/out', '--dump-params', '/out/params.txt'])
     return args + ['python3', '-B', '/profile.py', 'measure', '/binset/timed', '/input',
                    config, '/out', '--mode', a.mode, '--min-khz', str(initial['low']),
                    '--max-khz', str(initial['high']), '--track-child'] + (
-                       ['--rust-sensor', a.sensor] if v == 'C' else [])
+                       ['--rust-sensor', a.sensor] if v in ('C', 'D') else [])
 
 
 def cpu_ids(text):
@@ -242,7 +248,7 @@ def flags(v, log):
     return dict(optimization=expected, native=False, fast_math=False, commands=len(lines))
 
 
-def verify_build(folder, v, image, dataset=None):
+def verify_build(folder, v, image, dataset=None, revision=None):
     names = []
     for line in (folder/'build.sha256').read_bytes().decode('ascii').split('\n'):
         if not line:
@@ -259,7 +265,9 @@ def verify_build(folder, v, image, dataset=None):
     if set(names) != required or len(names) != len(required):
         raise ValueError('unexpected build manifest: '+v)
     subprocess.run(['sha256sum', '--strict', '-c', 'build.sha256'], cwd=folder, check=True)
-    tag = v+'-v1'
+    if v == 'D' and not re.fullmatch('[a-f0-9]{40}', revision or ''):
+        raise ValueError('missing D commit')
+    tag = revision if v == 'D' else v+'-v1'
     rev = subprocess.check_output(['git', 'rev-parse', tag+'^{commit}'], text=True).strip()
     expected = f'tag={tag}\ncommit={rev}\nimage={image}\n'
     if dataset:
@@ -267,13 +275,13 @@ def verify_build(folder, v, image, dataset=None):
         if dataset == MATHS:
             expected += f'dataset={MATHS}\n'
             checks = {'config/ncd-maths-hard.yaml': MATHS_CONFIG,
-                      'calibration.patch': RUST_PATCH if v == 'C' else CPP_PATCH}
+                      'calibration.patch': RUST_PATCH if v in ('C', 'D') else CPP_PATCH}
         for name, digest in checks.items():
             if hashlib.sha256((folder/name).read_bytes()).hexdigest() != digest:
                 raise ValueError(f'unexpected {name}: {v}')
     if (folder/'build.meta').read_text() != expected:
         raise ValueError(f'unexpected build: {tag}')
-    return flags(v, (folder/'build.log').read_text())
+    return flags('C' if v == 'D' else v, (folder/'build.log').read_text())
 
 
 def execute(a, initial, temp, group, variant, position):
@@ -313,7 +321,7 @@ def execute(a, initial, temp, group, variant, position):
         if group:
             row['metrics'] = json.loads((run / 'performance.json').read_text())
             files = ['traj.tum', 'odom.bin', 'cloud.bin', 'cloud_frames.txt']
-            if variant != 'C':
+            if variant not in ('C', 'D'):
                 files.append('params.txt')
             for file in files:
                 if subprocess.call(['cmp', a.out / f'{variant}-0' / file, run / file]):
@@ -330,10 +338,28 @@ def execute(a, initial, temp, group, variant, position):
     print(run.name, 'OK', flush=True)
 
 
+def check_outputs(out, save=False):
+    hashes = {}
+    for v in 'CD':
+        hashes[v] = {}
+        for name in ('traj.tum', 'odom.bin', 'cloud.bin', 'cloud_frames.txt'):
+            path = out/(v+'-0')/name
+            if path.is_file():
+                with path.open('rb') as fp:
+                    hashes[v][name] = hashlib.file_digest(fp, 'sha256').hexdigest()
+    record = out/'outputs.json'
+    if save:
+        dump(record, hashes)
+    return (len(hashes['C']) == 4 and hashes['C'] == hashes['D']
+            and record.is_file() and hashes == json.loads(record.read_text()))
+
+
 def replay(out):
     env = json.loads((out / 'environment.json').read_text())
     rows = []
-    for g, v in schedule(env['mode']):
+    variants = env.get('variants', 'ABC')
+    absent = []
+    for g, v in schedule(env['mode'], variants):
         path = out / f'{v}-{g}.meta.txt'
         if path.exists():
             row = json.loads(path.read_text())
@@ -343,8 +369,18 @@ def replay(out):
             if g and row['outcome'] != 'finished':
                 row['status'] = 'failed'
             rows.append(row)
-    report = summarize(rows)
+        else:
+            absent.append([g, v])
+    if variants == 'CD':
+        matched = check_outputs(out)
+        if not matched:
+            for row in rows:
+                row['status'] = 'unverified'
+    report = summarize(rows, variants)
+    if variants == 'CD':
+        report.update(outputs_match=matched, missing_runs=absent, scheduled_complete=not absent)
     sequence = []
+    ratios = [b+'/'+a for a, b in zip(variants, variants[1:])]
     for r in rows:
         group = r['group']
         entry = {k: r.get(k) for k in ('group', 'variant', 'position', 'status', 'outcome',
@@ -352,12 +388,12 @@ def replay(out):
         entry['monitor_summary'] = monitor_summary(out / r['monitor'])
         if group in report['groups']:
             i = report['groups'].index(group)
-            entry['ratios'] = {k: {pair: report[k][pair]['values'][i] for pair in ('B/A', 'C/B')}
+            entry['ratios'] = {k: {pair: report[k][pair]['values'][i] for pair in ratios}
                                for k in METRICS}
         sequence.append(entry)
     if 'dataset' in env:
         report.update(dataset=env['dataset'], config=env['config'],
-                      scheduled_complete=len(rows) == len(list(schedule(env['mode']))))
+                      scheduled_complete=len(rows) == len(list(schedule(env['mode'], variants))))
     return dict(mode=env['mode'], sensor=env['sensor'], sequence=sequence, **report)
 
 
@@ -371,12 +407,19 @@ def preflight(a):
     [entry] = [s for s in lines if s.endswith('  '+str(relative))]
     subprocess.run(['sha256sum', '--strict', '-c', '-'], cwd=base, input=entry+'\n',
                    text=True, check=True)
+    variants = getattr(a, 'variants', 'ABC')
     a.flags = {}
-    for v in 'ABC':
+    for v in variants:
         folder = a.root / v
-        a.flags[v] = verify_build(folder, v, a.image, getattr(a, 'dataset', None))
+        a.flags[v] = verify_build(folder, v, a.image, getattr(a, 'dataset', None),
+                                  getattr(a, 'revision', None))
         config = Path('config') / (a.config+'.yaml')
-        if (folder / config).read_bytes() != (a.root / 'A' / config).read_bytes():
+        if variants == 'CD' and a.action == 'run':
+            expected = {'avia-quick-shack': AVIA_CONFIG,
+                        'ouster-nc-quad-easy': '4ce3eca9ebf9fb1115882c710cdd3b472331ff25007ccf304c073a55ac642026'}
+            if hashlib.sha256((folder/config).read_bytes()).hexdigest() != expected[a.sensor]:
+                raise ValueError('unexpected development config')
+        if (folder / config).read_bytes() != (a.root / variants[0] / config).read_bytes():
             raise ValueError(f'configuration mismatch: {v}')
     (a.out/'cpu.txt').write_bytes(subprocess.check_output(['lscpu']))
     return entry.split()[0]
@@ -401,6 +444,11 @@ def main():
     if a.action == 'summary':
         print(json.dumps(replay(a.out), sort_keys=True, allow_nan=False))
         return
+    run_comparison(a)
+
+
+def run_comparison(a):
+    variants = getattr(a, 'variants', 'ABC')
     select_input(a)
     a.out = a.out.resolve()
     if Path.cwd() in (a.out, *a.out.parents) or a.out.exists():
@@ -414,7 +462,7 @@ def main():
         info['controls'] = initial
         check(a.mode, initial, initial)
         input_hash = preflight(a)
-        if a.action == 'external':
+        if a.action == 'external' or variants == 'CD':
             info.update(input_sha256=input_hash, image=a.image)
             if a.cpu not in os.sched_getaffinity(0):
                 raise ValueError('selected CPU unavailable')
@@ -441,19 +489,26 @@ def main():
                image=a.image, python=platform.python_version(), host=platform.uname(),
                input_sha256=input_hash, flags=a.flags,
                builds={v: [(a.root/v/file).read_text() for file in ('build.meta', 'build.sha256')]
-                       for v in 'ABC'},
+                       for v in variants},
                source=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
                scripts={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
                         for p in map(Path, ('eval/phase4_clock.py', 'eval/profile_offline.py',
                                             'eval/run_phase4_profile.sh'))})
     if a.action == 'external':
         env.update(dataset=a.dataset, config=a.config, free_bytes=info['free_bytes'])
+    if variants == 'CD':
+        env.update(variants=variants, revision=a.revision)
+        env['scripts']['eval/phase5.py'] = hashlib.sha256(Path('eval/phase5.py').read_bytes()).hexdigest()
+        env['config_sha256'] = hashlib.sha256(
+            (a.root/'C'/'config'/(a.config+'.yaml')).read_bytes()).hexdigest()
     dump(a.out / 'environment.json', env)
     if a.mode == 'check':
         return
     try:
-        for i, (g, v) in enumerate(schedule(a.mode)):
-            execute(a, initial, temp, g, v, i % 3 + 1)
+        for i, (g, v) in enumerate(schedule(a.mode, variants)):
+            execute(a, initial, temp, g, v, i % len(variants) + 1)
+            if variants == 'CD' and not g and v == 'D' and not check_outputs(a.out, save=True):
+                raise ValueError('C/D baseline output mismatch')
     finally:
         dump(a.out / 'summary.json', replay(a.out))
 
