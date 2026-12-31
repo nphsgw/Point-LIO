@@ -294,7 +294,7 @@ impl Mapping {
                 out.extend((obs.h.len() as u32).to_le_bytes());
                 out.extend(obs.h.into_iter().flatten().flat_map(f64::to_le_bytes));
             }
-        } else {
+        } else if tr.enabled() {
             crate::flags(f, &mut out);
         }
         for q in queries {
@@ -343,6 +343,15 @@ mod tests {
         assert_eq!(m.map.num_points(), 0);
         assert!(m.init(&f, &[p], 1, &mut tr).unwrap());
         assert_eq!(m.map.num_points(), 10);
+    }
+
+    #[test]
+    fn off_skips_group_scans() {
+        let (mut f, mut tr, p) = setup();
+        let mut m = Mapping::new(true);
+        crate::SCANS.set(0);
+        m.group(&mut f, &[p], 0, 0, false, &mut tr).unwrap();
+        assert_eq!(crate::SCANS.get(), 0);
     }
 
     #[test]

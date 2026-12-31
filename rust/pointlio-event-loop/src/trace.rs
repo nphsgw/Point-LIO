@@ -85,6 +85,9 @@ impl Trace {
             closed: false,
         })
     }
+    pub fn enabled(&self) -> bool {
+        self.file.is_some()
+    }
     pub fn full(&self) -> bool {
         self.full
     }
@@ -236,6 +239,59 @@ mod failures {
             count: 0,
             closed: false,
         }
+    }
+    #[test]
+    fn off_skips_initialization_scans() -> io::Result<()> {
+        let mut driver = crate::Driver::new(true);
+        let mut off = Trace::new(Path::new("."), "off", &[], false)?;
+        let frame = crate::Frame {
+            ready: true,
+            begin: 0.,
+            end: 0.,
+            mean_acc: [0., 0., 9.81],
+            raw: vec![],
+            points: vec![],
+            groups: vec![],
+        };
+        crate::SCANS.set(0);
+        driver.initialize(&frame, &mut off)?;
+        assert_eq!(crate::SCANS.get(), 0);
+        Ok(())
+    }
+    #[test]
+    fn diagnostic_scans_follow_trace_mode() -> io::Result<()> {
+        let mut driver = crate::Driver::new(true);
+        let mut off = Trace::new(Path::new("."), "off", &[], false)?;
+        crate::SCANS.set(0);
+        driver.outlet(9, 0, &mut off, vec![])?;
+        assert_eq!(crate::SCANS.get(), 0);
+        off.finish(0)?;
+        assert!(driver.outlet(9, 0, &mut off, vec![]).is_err());
+
+        for full in [false, true] {
+            let path = std::env::temp_dir().join(format!("flags-{}-{full}", std::process::id()));
+            let mut tr = writer(File::create_new(&path)?, full);
+            crate::SCANS.set(0);
+            driver.filter.x.pos[0] = f64::NAN;
+            driver.outlet(9, 0, &mut tr, vec![])?;
+            driver.filter.x.pos[0] = 0.;
+            driver.filter.p[0][0] = f64::INFINITY;
+            driver.outlet(9, 1, &mut tr, vec![])?;
+            driver.filter.p[0][0] = 0.;
+            assert_eq!(crate::SCANS.get(), 2);
+            tr.finish(0)?;
+            let raw = std::fs::read(&path)?;
+            std::fs::remove_file(path)?;
+            let mut rest = &raw[..];
+            for expected in [[1, 0], [0, 1]] {
+                let len = u32::from_le_bytes(rest[14..18].try_into().unwrap()) as usize;
+                assert_eq!(&rest[16 + len..18 + len], &expected);
+                rest = &rest[18 + len..];
+            }
+            assert_eq!(&rest[..6], &[255, 3, 2, 0, 0, 0]);
+            assert_eq!(&rest[18..], &[0, 2, 0, 0, 0]);
+        }
+        Ok(())
     }
     #[test]
     fn trace_failure_is_distinct() {

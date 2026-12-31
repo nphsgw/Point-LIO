@@ -68,7 +68,14 @@ fn advance(front: &mut Front) -> bool {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn flags(f: &OutputFilter, b: &mut Vec<u8>) {
+    #[cfg(test)]
+    SCANS.set(SCANS.get() + 1);
     let x = &f.x;
     let invalid = [
         &x.pos[..],
@@ -151,7 +158,9 @@ impl Driver {
             b.extend(state_bytes(&f.x));
             b.extend(cov_bytes(&f.p));
         }
-        flags(f, &mut b);
+        if tr.enabled() {
+            flags(f, &mut b);
+        }
         tr.record(6, 2, self.number, u32::MAX, &b)
     }
 
@@ -221,7 +230,9 @@ impl Driver {
                 b.extend(cov)
             }
         }
-        flags(&self.filter, &mut b);
+        if tr.enabled() {
+            flags(&self.filter, &mut b);
+        }
         tr.record(stage, 2, self.number, k, &b)
     }
 
