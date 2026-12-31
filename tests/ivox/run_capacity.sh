@@ -4,9 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 image=sha256:1aec8ce20e45bf85982dc8fd4cbd90e45ee8c58f65d61b6a07f5b6813d79ddb5
 git diff --exit-code B-v1 C-v1 -- include/ivox rust/pointlio-ivox
-git archive C-v1 include/ivox rust | docker run --rm -i --network none "$image" bash -ec '
+[[ $# == 0 || ( $# == 1 && $1 =~ ^[0-9a-f]{40}$ ) ]] || exit 2
+for revision in C-v1 "$@"; do
+git archive "$revision" include/ivox rust | docker run --rm -i --network none "$image" bash -ec '
 cd /tmp
 tar xf -
+if [[ $1 == C-v1 ]]; then
 cat >capacity.cpp <<EOF
 #include <iostream>
 #include <pcl/point_types.h>
@@ -34,6 +37,7 @@ int main() {
 EOF
 g++ -std=c++14 -O3 capacity.cpp -I/usr/include/pcl-1.10 -I/usr/include/eigen3 -lpcl_common -lglog -o capacity
 ./capacity
+fi
 cd rust
 mkdir -p pointlio-ivox/examples
 cat >pointlio-ivox/examples/capacity.rs <<EOF
@@ -50,8 +54,9 @@ fn main() {
     for (i,e) in evicted.iter().enumerate() {
         assert_eq!((e.key, e.count), ([i as i32,0,0],1));
     }
-    println!("C: 999999 cells, 2 evictions");
+    println!("$1: 999999 cells, 2 evictions");
 }
 EOF
 CARGO_TARGET_DIR=/tmp/target cargo run --offline --locked --release -p pointlio-ivox --example capacity
-'
+' _ "$revision"
+done

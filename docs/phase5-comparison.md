@@ -81,13 +81,13 @@
 
 ## 検証と再現
 
-計測手順は `36c1e81`。[主要コマンド](../agents/commands.md)の「D のビルド」「C→D 正式計測」を使用した。固定 Docker、Rust 1.99.0 release、OMP_NUM_THREADS=1。Ryzen 9 9900X の CPU 2、監視は CPU 0、可変クロック（amd-pstate-epp、powersave、boost 有効）。実行前後にポリシーを照合した。
+計測手順は `36c1e81`。[主要コマンド](../agents/commands.md)の「D のビルド」「C→D 正式計測」を使用した。固定 Docker、Rust 1.99.0 release、OMP_NUM_THREADS=1。C・D の標準版と maths-hard 専用版のビルドログ各8行で `opt-level=3`、`target-cpu=native` と fast-math の指定なしを確認した。C++ 用の `-O3 -march=native` は使用していない。Ryzen 9 9900X の CPU 2、監視は CPU 0、可変クロック（amd-pstate-epp、powersave、boost 有効）。実行前後にポリシーを照合した。
 
 保存先は `~/data/slamrun-runs/phase5-cd-20261231/`。build/ に各構成の実行ファイル、ビルドログ、ビルド・設定 SHA256、較正と計装の差分がある。dev/ と external/ の各入力直下の environment.json に入力・実行ファイル・スクリプトの識別情報、summary.json に全組の比・順序・監視結果、各試行の performance.json に wall_s を含む実測値を保存した。quality/ に精度・地図と再集計結果を保存した。
 
 実行時に各計測版の4出力を自構成の通常版と比較した。通常版同士も照合し、保存後に通常22回と計測220回の計968ファイルを validation/check.py で再照合した。全11本で summary.json の再集計もバイト一致した。再集計単独では計測後の点群ファイルの欠落を検出しないため、保存物は SHA256SUMS で検査する。
 
-性能計測の後、同じビルドの通常版で divergence を各入力・各構成1回ずつ実行した。dev-internal/ と external-internal/ に記録した22回で、[J5](metrics-preregistration.md) の検査対象は計43,910,304件。状態と共分散の非有限値、異常終端、トレースエラー、隣接並進10 m超は0件。各回の4出力も計時用の通常版と一致した。正式220回の実行中はトレース無効で、内部状態の検査はこの別実行に限る。D の共通摂動・実機飽和・実走での容量到達は今回の比較に含めていない。
+性能計測の後、同じビルドの通常版で divergence を各入力・各構成1回ずつ実行した。dev-internal/ と external-internal/ に記録した22回で、[J5](metrics-preregistration.md) の検査対象は計43,910,304件。状態と共分散の非有限値、異常終端、トレースエラー、隣接並進10 m超は0件。各回の4出力も計時用の通常版と一致した。正式220回の実行中はトレース無効で、内部状態の検査はこの別実行に限る。共通摂動は次節の追試で確認した。実機飽和と実走での容量到達は未検証。
 
 保存先で次の順に照合できる。性能と精度の集計結果は tables.txt にまとめた。保存物3,230件の再検査は終了0。SHA256SUMS 自体の SHA256 は `cc245fbb4d6f0e0870ac8d6bf1d09c0e9b24ac3c6afe37e5f30ae113453a6428`。
 
@@ -97,3 +97,26 @@ python3 -B validation/check.py dev 2
 python3 -B validation/check.py external 9
 python3 -B validation/tabulate.py . | cmp - tables.txt
 ```
+
+## 共通摂動と安全性
+
+2026-12-31。正式比較の standard/C・D の通常版を使用した。開発用2本の environment.json に記録された build.meta と build.sha256 の一致を確認した。固定 Docker、CPU 2、OMP_NUM_THREADS=1、メモリ上限2 GiB、divergence で実行した。基本は30秒、追加は180秒の実時間制限を設けた。[フェーズ4](phase4-comparison.md)と同じ Avia 先頭24スキャン由来の入力で、入力名と SHA256 の一覧を実行前に照合した。
+
+| 結果 | C-v1 | D（bd90fd9） |
+|---|---:|---:|
+| 基本31回の正常終了 / 想定拒否 | 27 / 4 | 27 / 4 |
+| 追加3回の正常終了 / 想定拒否 | 3 / 0 | 3 / 0 |
+| 想定外の終了 | 0 | 0 |
+| 正常時の内部検査レコード | 975,434 | 975,434 |
+| 状態・共分散の非有限値、異常終端 | 0 | 0 |
+| 出力姿勢の非有限値、隣接並進10 m超 | 0 | 0 |
+
+対照入力が2回あるため33種類。両構成の全34組で4出力をバイト照合し、フェーズ4に保存した C とも一致した。正常時の内部検査件数は各入力で一致（基本550,451、追加424,983）。初期化中に終わる1件は正常終端だが姿勢も内部記録も0件。形式不正は種別0、時刻とペイロードヘッダの不一致、短い ROS1 ペイロード、途中で切れた PLIN の4件を同じ理由で終了1として拒否した。拒否時は出力途中のファイルも照合したが、内部検査の集計には含めていない。
+
+- IMU の欠落・重複・静止・乱数（種20261231）・逆行・時刻ずれ±20 ms、LiDAR の同時刻・逆行、点の欠損・重複・空・近距離・外れ値、終端位置の変更を含む。終了と一致を確認した範囲で、欠測からの回復性能は未判定。
+- 角速度35と加速度3の各0.99倍の直前・境界・直後を試した。両構成とも各入力の境界と直後の軌跡が一致し、直前は異なった。実機飽和の品質は未検証。
+- 静止・単一平面・既知の並進と回転を再生した。終点は並進 x が約0.42032 m、回転が約0.32456 rad。600秒静止は各5,997姿勢、出力位置の原点からの最大距離は約8.24×10⁻⁷ m。合否閾値は追加していない。
+- [既定容量試験](../tests/ivox/run_capacity.sh)は異なる1,000,001セルを順次挿入した。C・D とも既定容量100万に対し999,999セルを保持し、(0,0,0)、(1,0,0) の各1点をこの順に退避した。実走での容量到達は未確認。
+- Rust の unsafe は C・D とも [libm](../rust/pointlio-math/src/libm.rs) の外部宣言と呼び出しの2箇所6行。[FFI レビュー](../agents/plans/math-state.md)済みで、数学クレートと Cargo.lock は C-v1 から差分なし。Rust のサニタイザは両構成とも未実施で検出件数は不明。MSan、ROS の競合、依存先全体の安全性は評価していない。
+
+[主要コマンド](../agents/commands.md)の「D の共通摂動と容量」を使用した。保存先は `~/data/slamrun-runs/phase5-safety-bd90fd9/`。stress/ と extra/ の manifest.json に入力とビルドのハッシュ、各入力の C・D 配下に result.json、ログ、トレースと4出力を保存した。capacity.log が容量試験、aggregate.log が入力別照合の集計。再集計は保存先で `python3 -B aggregate.py . | cmp - aggregate.log` を実行する。比較元の `~/data/slamrun-runs/phase4-diagnostics-20261231/` が必要。保存物535件を再照合した。SHA256SUMS の SHA256 は `067e5970509bde0face044cafa1144f8f4506fe5e1cd8543d58794cf47f8852b`。

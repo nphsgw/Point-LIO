@@ -174,20 +174,53 @@ def generate(src, dest, extra=False):
     return {f.name: digest(f) for f in sorted(dest.glob('*.plin'))}
 
 
-def run(root, out, extra=False):
+# Input digests from the two phase 4 manifests, independent of the generator.
+CORPUS = {
+    False: 'ae40ec41d1820c1202a1de9f66a383d9d42d07ea87df1ed89c751161f724be8c',
+    True: 'efe932e0a70bc787369a96064a7e05193b2abba84429e66aeee9700c50c637bb',
+}
+REJECTIONS = {
+    'bad-kind': 'bad PLIN record kind/reserved: 0',
+    'bad-nsec': 'record stamp differs from payload header',
+    'short-payload': 'truncated ROS1 payload',
+    'truncated': 'truncated PLIN payload',
+}
+
+
+def check_stress(name, result, log):
+    if name in REJECTIONS:
+        if result['exit'] != 1 or log.strip() != 'invalid format: ' + REJECTIONS[name]:
+            raise ValueError(f'unexpected rejection: {name}')
+        return
+    if result['exit'] or result['jump'] or result['nonfinite']:
+        raise ValueError(f'abnormal run: {name}')
+    trace = result['trace']
+    if (trace['diverged'] or trace['trace_error'] or trace['nonfinite_records']
+            or trace['abnormal_end'] or trace['terminal_reason'] != 0):
+        raise ValueError(f'invalid trace: {name}')
+    empty = name == 'eof-initializing'
+    if (result['poses'] == 0) != empty or (trace['records_checked'] == 0) != empty:
+        raise ValueError(f'unexpected coverage: {name}')
+
+
+def run(root, out, extra=False, revision=None):
     out.mkdir()
     a = SimpleNamespace(action='run', sensor=SENSOR, root=root, out=out, cpu=2, dataset=None)
+    a.variants = 'CD' if revision else 'ABC'
+    a.revision = revision
     source = preflight(a)
     hashes = generate(a.input, out/'inputs', extra)
+    if revision and hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest() != CORPUS[extra]:
+        raise ValueError('phase 4 input set mismatch')
     dump(out/'manifest.json', dict(source=source, inputs=hashes, image=a.image,
-                                   builds={v:(root/v/'build.sha256').read_text() for v in 'ABC'}))
+                                   builds={v:(root/v/'build.sha256').read_text() for v in a.variants}))
     for name, sha in hashes.items():
         a.input = out/'inputs'/name
         if digest(a.input) != sha:
             raise ValueError('input mismatch')
         folder = out/a.input.stem
         folder.mkdir()
-        for v in 'ABC':
+        for v in a.variants:
             target = folder/v
             target.mkdir()
             cmd = (command(a, target, v, 0, None) if v == 'A' else
@@ -210,6 +243,11 @@ def run(root, out, extra=False):
                     result['trace'] = json.loads(check.stdout)
             dump(target/'result.json',result)
             print(name,v,code,result.get('poses'),flush=True)
+            if revision:
+                check_stress(folder.name, result, (target/'run.log').read_text())
+        if revision:
+            for file in ('traj.tum', 'odom.bin', 'cloud.bin', 'cloud_frames.txt'):
+                subprocess.run(['cmp', folder/'C'/file, folder/'D'/file], check=True)
 
 
 if __name__ == '__main__':
@@ -217,7 +255,10 @@ if __name__ == '__main__':
     parser.add_argument('build',type=Path)
     parser.add_argument('out',type=Path)
     parser.add_argument('--extra', action='store_true', help='outlier and 600 s stationary scene')
+    parser.add_argument('--d-commit', help='compare C-v1 and the specified D commit only')
     args = parser.parse_args()
+    if args.d_commit is not None and not args.d_commit:
+        parser.error('expected D commit')
     if Path.cwd() in args.out.resolve().parents:
         parser.error('output must be external')
-    run(args.build.resolve(), args.out.resolve(), args.extra)
+    run(args.build.resolve(), args.out.resolve(), args.extra, args.d_commit)
