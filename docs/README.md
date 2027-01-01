@@ -11,7 +11,7 @@
 
 **進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理・文書の再整理)
+最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理・文書の再整理・ネイティブ追加実験)
 
 ## 1. いまどこか
 
@@ -76,7 +76,7 @@
 
 ### 人の判断を待っているもの
 
-- [ネイティブ性能改善プラン](../agents/plans/native-performance.md#7-判断事項)は J1〜J5 承認済み。外部評価の可否は開発用2本の結果を見て判断する。
+- [ネイティブ性能改善プラン](../agents/plans/native-performance.md#7-判断事項)は J1〜J5 承認済み。[開発用2本の測定結果](../agents/records/native-performance.md)をもとに、TL を固定して外部9本で退行を確認するか判断する。
 
 ## 3. 文書の地図
 
@@ -180,6 +180,7 @@ flowchart TD
 | [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響、集計処理の検証、開発用の正式性能計測 |
 | [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
 | [records/d-event-loop.md](../agents/records/d-event-loop.md) | 実施記録 | D の診断用検査省略・出力照合・LiDAR 区間診断 |
+| [records/native-performance.md](../agents/records/native-performance.md) | 実施記録 | 固定 D とネイティブ版の開発用比較、検証とレビュー |
 | [実験仕様](native-performance.md) | 仕様 | ネイティブ実験の対象と実行順 |
 | [native-performance.md](../agents/plans/native-performance.md) | プラン | 固定 D とホスト実行の比較、CPU 特化・ThinLTO の切り分けと採否 |
 
