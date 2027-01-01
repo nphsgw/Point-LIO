@@ -9,7 +9,7 @@ import subprocess as sp
 import sys
 
 from native_build import CONFIG, D, FLAGS, HOST, IMAGE, ROOT, environment, external, isolated, new_output, sha
-from native_perf import DATA, check_files, command, compare, load, outputs, run
+from native_perf import dataset, DATA, check_files, command, compare, load, outputs, run
 from phase4_clock import dump, jumped
 from phase4_safety import CORPUS, SENSOR, check_stress, generate
 
@@ -55,11 +55,13 @@ def inspect_trace(dest, result):
     result['trace'] = json.loads(check.stdout)
 
 
-def trace(root, variant, sensor, data, digest, dest, timeout):
+def trace(root, variant, sensor, data, digest, dest, timeout, *, manifest=None, config=None):
     dest.mkdir()
     if sha(data) != digest:
         raise ValueError('input mismatch')
-    env = root/'confirm/environment.json'
+    env = manifest or root/'confirm/environment.json'
+    config = config or CONFIG[sensor]
+    original = dataset(sensor).input
     info = origin(variant,env)
     build = root/variant
     native = variant != 'D0'
@@ -69,16 +71,16 @@ def trace(root, variant, sensor, data, digest, dest, timeout):
                if line.startswith('model name'))
     cmd = command(root,sensor,variant,False,dest,None)[:-2]
     if native:
-        cmd[cmd.index(f'NATIVE_INPUT={DATA}/{sensor}.plin')] = f'NATIVE_INPUT={data}'
+        cmd[cmd.index(f'NATIVE_INPUT={original}')] = f'NATIVE_INPUT={data}'
     else:
-        mount = cmd.index(f'{DATA}/{sensor}.plin:/input:ro')
+        mount = cmd.index(f'{original}:/input:ro')
         cmd[mount] = f'{data}:/input:ro'
     if timeout:
         if not native:
             cmd[2:2] = ['--memory=2g','--ulimit','core=0']
         cmd[-2:-2] = ['timeout',str(timeout)]
-    cmd += ['divergence','0',D,str(int(native)),compiler,info['image_field'],cpu,CONFIG[sensor],digest]
-    info.update(input_sha256=digest, config_sha256=CONFIG[sensor], executable=sha(build/'baseline'),
+    cmd += ['divergence','0',D,str(int(native)),compiler,info['image_field'],cpu,config,digest]
+    info.update(input_sha256=digest, config_sha256=config, executable=sha(build/'baseline'),
                 variant=variant, command=cmd)
     dump(dest/'provenance.json',info)
     with (dest/'run.log').open('wb') as f:
@@ -90,7 +92,7 @@ def trace(root, variant, sensor, data, digest, dest, timeout):
         with (dest/'trace.bin').open('rb') as stream:
             h = read_header(stream)
         if (h['image'],h['input_sha256'],h['config_sha256'],h['mode'],h['writer'],h['commit'],
-                h['dirty']) != (info['image_field'],digest,CONFIG[sensor],1,1,D,int(native)):
+                h['dirty']) != (info['image_field'],digest,config,1,1,D,int(native)):
             raise ValueError('wrong trace provenance')
         result.update(poses=len(lines),jump=jumped(dest/'odom.bin'),
                       nonfinite=sum(not all(map(math.isfinite,map(float,s.split()))) for s in lines))

@@ -94,12 +94,19 @@ def accept(wall, p95, rss):
             and max(median(p95),median(rss)) <= 1.05)
 
 
+def dataset(name):
+    a = SimpleNamespace(action='external' if name in clock.EXTERNAL else 'run',
+                        dataset=name, sensor=name)
+    a.input = DATA/clock.select_input(a)
+    return a
+
+
 def command(root, sensor, variant, timed, out, policy):
     folder = root/('P' if variant == 'H' else variant)
-    data = DATA/(sensor+'.plin')
+    a = dataset(sensor)
+    data, sensor = a.input, a.sensor
     if variant in ('D0','P'):
-        a = SimpleNamespace(cpu=2, input=data, root=root, image=IMAGE, sensor=sensor,
-                            mode='variable', config=sensor)
+        a.cpu, a.root, a.image, a.mode = 2, root, IMAGE, 'variable'
         # D selects the Rust CLI. Only the directory of the mounted executables differs.
         cmd = clock.command(a, out, 'D', int(timed), policy)
         cmd[cmd.index(f'{root}/D:/binset:ro')] = f'{folder}:/binset:ro'
@@ -108,7 +115,7 @@ def command(root, sensor, variant, timed, out, policy):
            f'NATIVE_INPUT={data}',f'NATIVE_OUTPUT={out}']
     if timed:
         return cmd + PARENT + ['measure',str(folder/'timed'),
-                      str(data),str(root/'D0/config'/(sensor+'.yaml')),str(out),'--mode','variable',
+                      str(data),str(root/'D0/config'/(a.config+'.yaml')),str(out),'--mode','variable',
                       '--min-khz',str(policy['low']),'--max-khz',str(policy['high']),
                       '--rust-sensor',sensor,'--track-child']
     return cmd + [str(folder/'baseline'),sensor,'off','0']
@@ -254,6 +261,14 @@ def ratio(rows, v, ref):
     return {key:[trials[g,v][key]/trials[g,ref][key] for g in groups] for key in KEYS}
 
 
+def linkers(files):
+    comments = {str(p):sp.check_output(['readelf','-p','.comment',p],text=True)
+                for p in files if p.name in ('baseline','timed')}
+    if not all('Linker: LLD' in text for text in comments.values()):
+        raise ValueError('unidentified linker')
+    return comments
+
+
 def preflight(root):
     files = [root/'builds.json', Path('eval/profile_offline.py'),Path('eval/phase4.sha256')]
     for sensor in CONFIG:
@@ -273,10 +288,7 @@ def preflight(root):
     policy = clock.controls(2)
     if clock.cpu_ids(policy['siblings']) != {2,14} or not {0,2} <= os.sched_getaffinity(0):
         raise ValueError('unexpected CPU topology')
-    comments = {str(p):sp.check_output(['readelf','-p','.comment',p],text=True)
-                for p in files if p.name in ('baseline','timed')}
-    if not all('Linker: LLD' in text for text in comments.values()):
-        raise ValueError('unidentified linker')
+    comments = linkers(files)
     cargo = sp.check_output(['docker','run','--rm','--network','none',IMAGE,'cargo','-V'],text=True)
     check_files(fixed)
     return dict(files=fixed, linker=comments, docker_cargo=cargo,
@@ -288,9 +300,9 @@ def preflight(root):
                 scripts=hashes(Path('eval'),['native_perf.py','profile_offline.py','phase4_clock.py']))
 
 
-def libraries(root):
+def libraries(root, variants=('D0','P','H',*HOST)):
     result = {}
-    for v in ('D0','P','H',*HOST):
+    for v in variants:
         for kind in ('baseline','timed'):
             key = v+'-'+kind
             if v in ('D0','P'):

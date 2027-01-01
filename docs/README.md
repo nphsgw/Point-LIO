@@ -11,7 +11,7 @@
 
 **進捗と次の作業の正本はこの文書だけ**に置く。計画書・プラン・記録は、自分の中身の状態(草案/承認済み/完了)だけを持ち、全体の進捗は書かない。
 
-最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理・文書の再整理・ネイティブ追加実験)
+最終更新: 2027-01-01(フェーズ5通過・検証結果の総括・台帳整理・文書の再整理・ネイティブ外部9本の検証)
 
 ## 1. いまどこか
 
@@ -36,6 +36,7 @@
 | **フェーズ3: Rust 実装(C)** | **完了**(全5範囲 L1・L2、開発用 L3、条件4・注入確認を満たし、[C 完成ゲート](gates/2026-12-31-c-complete.md)通過) |
 | **フェーズ4: 比較と報告** | [開発用2本の正式性能計測](../agents/records/phase4-variable-clock.md#開発用2本の正式性能計測)と[9本の正式外部検証](phase4-external.md)済み。全90組で性能・精度・地図を集計し、B・C は別途各9回の内部検査済み。[実行手順](phase4.md)。[総合比較・摂動・Flatwall診断](phase4-comparison.md)を作成。完了。実機飽和と実走容量到達は追加課題 |
 | **フェーズ5: D(改良 Rust)** | **完了**。[単一スレッドの改良](../agents/plans/d-event-loop.md)を実装し、[正式比較と安全性検査](phase5-comparison.md)を実施。[完了ゲート](gates/2026-12-31-phase5.md)通過 |
+| 追加実験 | [ネイティブ版の開発用2本・外部9本](../agents/records/native-performance.md)を検証。Flatwall 3本で最大 RSS の増加が上限5%を超えたため固定 D を維持 |
 
 ### 移植の範囲ごと(フェーズ2・3の詳細、計画書 §6 の5条件)
 
@@ -76,7 +77,7 @@
 
 ### 人の判断を待っているもの
 
-- [ネイティブ性能改善プラン](../agents/plans/native-performance.md#7-判断事項)は J1〜J5 承認済み。[開発用2本の測定結果](../agents/records/native-performance.md)をもとに、TL を固定して外部9本で退行を確認するか判断する。
+- [ネイティブ性能改善プラン](../agents/plans/native-performance.md#7-判断事項)の次の調査として、Flatwall 02〜04 の最大 RSS 増加の原因を切り分けるか判断する。
 
 ## 3. 文書の地図
 
@@ -180,7 +181,7 @@ flowchart TD
 | [records/phase4-variable-clock.md](../agents/records/phase4-variable-clock.md) | 実施記録 | 監視の影響、集計処理の検証、開発用の正式性能計測 |
 | [d-event-loop.md](../agents/plans/d-event-loop.md) | プラン | D の記録処理と LiDAR 更新の設計 |
 | [records/d-event-loop.md](../agents/records/d-event-loop.md) | 実施記録 | D の診断用検査省略・出力照合・LiDAR 区間診断 |
-| [records/native-performance.md](../agents/records/native-performance.md) | 実施記録 | 固定 D とネイティブ版の開発用比較、検証とレビュー |
+| [records/native-performance.md](../agents/records/native-performance.md) | 実施記録 | 固定 D とネイティブ版の開発用・外部比較、検証とレビュー |
 | [実験仕様](native-performance.md) | 仕様 | ネイティブ実験の対象と実行順 |
 | [native-performance.md](../agents/plans/native-performance.md) | プラン | 固定 D とホスト実行の比較、CPU 特化・ThinLTO の切り分けと採否 |
 

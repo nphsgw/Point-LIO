@@ -148,11 +148,18 @@ def check_flags(variant, log):
             raise ValueError(f'missing compiler options: {expected}')
 
 
-def build(root, variant):
+def build(root, variant, maths=False):
     folder = new_output(root/variant)
     src = new_output(folder/'source')
     archive = sp.check_output(['git', 'archive', D, 'rust', 'golden'])
+    if maths:
+        archive = sp.check_output(['git', 'archive', D, 'rust', 'eval/config/canonical'])
     sp.run(['tar', '-xf', '-', '-C', src], input=archive, check=True)
+    if maths:
+        from maths_calibration import prepare
+        prepare(src, folder, "C")
+        verify(folder, {"config/ncd-maths-hard.yaml": clock.MATHS_CONFIG,
+                        "calibration.patch": clock.RUST_PATCH})
     work = src/'rust'
     code = work/'pointlio-event-loop/src'
     main = code/'main.rs'
@@ -169,7 +176,8 @@ def build(root, variant):
         env = None
     else:
         isolated(work)
-        components(folder, work, env)
+        if not maths:
+            components(folder, work, env)
         # Use a fresh target so all compiler invocations appear in the log.
         env['CARGO_TARGET_DIR'] = str(folder/'build')
         target = folder/'build'

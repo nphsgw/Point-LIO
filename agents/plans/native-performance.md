@@ -1,6 +1,6 @@
 # Rust 版のネイティブ性能改善プラン
 
-状態: 開発用2本の検証完了（2027-01-01、J1〜J5 承認）。[実験仕様](../../docs/native-performance.md)・[実施記録とレビュー](../records/native-performance.md)。外部9本は別判断。
+状態: 開発用2本と外部9本の検証完了（2027-01-01、J1〜J5 承認）。[実験仕様](../../docs/native-performance.md)・[実施記録とレビュー](../records/native-performance.md)。外部9本も検証承認済み。
 
 ## 1. 目的
 
